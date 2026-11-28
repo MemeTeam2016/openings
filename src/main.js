@@ -151,13 +151,32 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-function summaryText(entry) {
-  const { lines, errors } = entryLines(entry);
-  return { count: plural(lines.length, 'line'), errors };
+// Line count per entry, cached so the total doesn't re-parse every PGN on each keystroke.
+const lineCounts = new WeakMap();
+function countLines(entry) {
+  if (!lineCounts.has(entry)) lineCounts.set(entry, entryLines(entry).lines.length);
+  return lineCounts.get(entry);
+}
+
+function renderTotal() {
+  let total = 0, active = 0;
+  for (const e of entries) {
+    const n = countLines(e);
+    total += n;
+    if (e.enabled) active += n;
+  }
+  const box = $('entries-total');
+  box.hidden = entries.length === 0;
+  box.textContent = active === total
+    ? `${plural(total, 'line')} in total`
+    : `${plural(total, 'line')} in total · ${active} active`;
 }
 
 function renderSummary(entry, box) {
-  const { count, errors } = summaryText(entry);
+  const { lines, errors } = entryLines(entry);
+  const count = plural(lines.length, 'line');
+  lineCounts.set(entry, lines.length);
+  renderTotal();
   box.replaceChildren(
     el('span', { className: 'summary-count', textContent: count }),
     ...errors.map((e) => el('div', { className: 'summary-error', textContent: e })),
@@ -172,6 +191,7 @@ function renderEntry(entry) {
   check.addEventListener('change', () => {
     entry.enabled = check.checked;
     card.classList.toggle('off', !entry.enabled);
+    renderTotal();
     scheduleSave();
   });
 
@@ -217,6 +237,7 @@ function renderEntry(entry) {
 
 function renderEmpty() {
   $('entries-empty').hidden = entries.length > 0;
+  renderTotal();
 }
 
 // ---------- history (backups) ----------
