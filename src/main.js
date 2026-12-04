@@ -347,6 +347,18 @@ function addEntry() {
   scheduleSave();
 }
 
+// chessground's redrawAll() rebuilds the board's SVG layer, but a redraw that was
+// already queued still draws arrows into the old, discarded layer and records them
+// as drawn, so they never appear. After the queued frame, forget that record and
+// draw again into the current layer.
+function redraw(board) {
+  board.redrawAll();
+  requestAnimationFrame(() => {
+    board.state.drawable.prevSvgHash = '';
+    board.state.dom.redrawNow();
+  });
+}
+
 // ---------- training ----------
 let cg = null;
 let chess = null;
@@ -424,7 +436,7 @@ function startTraining(specific) {
   $('train-side').dataset.color = line.color;
   renderProgress();
   syncBoard(undefined);
-  cg.redrawAll();
+  redraw(cg);
   advance();
 }
 
@@ -557,7 +569,7 @@ function openCheck() {
     checkCg.set({ fen: 'start', orientation: checkSide || 'white', lastMove: undefined });
     checkCg.setAutoShapes([]);
   }
-  checkCg.redrawAll();
+  redraw(checkCg);
 }
 
 function setCheckSide(c) {
@@ -720,7 +732,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'h') hint();
     if (e.key === 'r') startTraining(line);
   });
-  window.addEventListener('resize', () => { cg && cg.redrawAll(); checkCg && checkCg.redrawAll(); });
+  window.addEventListener('resize', () => { cg && redraw(cg); checkCg && redraw(checkCg); });
   show('home');
 });
 
@@ -737,6 +749,7 @@ window.__trainer = {
   get entries() { return entries; },
   get check() { return checkState; },
   get checkShapes() { return checkCg && checkCg.state.drawable.autoShapes; },
+  get checkBoard() { return checkCg; },
   exportText,
   importText: (t) => { const r = importText(t); renderSetup(); return r; },
 };
