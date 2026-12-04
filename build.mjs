@@ -1,7 +1,8 @@
 // Builds the app into ./dist and copies index.html to the project root.
 // Output is a classic (non-module) script so index.html works from file://.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 mkdirSync('dist', { recursive: true });
 
@@ -23,5 +24,11 @@ await build({
   loader: { '.svg': 'dataurl', '.png': 'dataurl' },
 });
 
-copyFileSync('src/index.html', 'index.html');
+// Stamp each asset link with a content hash, so browsers fetch the new files
+// after an update instead of reusing a cached old copy.
+const hash = (f) => createHash('sha256').update(readFileSync(f)).digest('hex').slice(0, 10);
+const html = readFileSync('src/index.html', 'utf8')
+  .replace('dist/app.js"', `dist/app.js?v=${hash('dist/app.js')}"`)
+  .replace('dist/app.css"', `dist/app.css?v=${hash('dist/app.css')}"`);
+writeFileSync('index.html', html);
 console.log('Built dist/app.js, dist/app.css and index.html');

@@ -3,6 +3,7 @@ import { Chess } from 'chess.js';
 import { parsePgn, formatMoves } from './pgn.js';
 import { EXAMPLES } from './examples.js';
 import { formatExport, parseExport } from './exportFormat.js';
+import { checkGame } from './gameCheck.js';
 
 // ---------- storage ----------
 // entries: [{ id, name, color: 'white'|'black', enabled, pgn }]
@@ -125,13 +126,14 @@ function allLines() {
 
 // ---------- view switching ----------
 const $ = (id) => document.getElementById(id);
-const views = ['home', 'setup', 'train'];
+const views = ['home', 'setup', 'train', 'check'];
 function show(view) {
   for (const v of views) $(`view-${v}`).hidden = v !== view;
   document.body.dataset.view = view;
   if (view === 'home') renderHome();
   if (view === 'setup') renderSetup();
   if (view === 'train') startTraining();
+  if (view === 'check') openCheck();
 }
 
 // ---------- home ----------
@@ -536,6 +538,150 @@ function finish() {
   later(() => { $('complete').hidden = false; $('btn-next').focus(); }, 250);
 }
 
+// ---------- game check ----------
+let checkCg = null;
+let checkSide = null;
+let checkState = null; // { game, res, fens, cur }
+
+function openCheck() {
+  if (!checkCg) {
+    checkCg = Chessground($('check-board'), {
+      viewOnly: true,
+      coordinates: true,
+      animation: { enabled: true, duration: 150 },
+      highlight: { lastMove: true, check: true },
+      drawable: { enabled: false, visible: true },
+    });
+  }
+  if (!checkState) {
+    checkCg.set({ fen: 'start', orientation: checkSide || 'white', lastMove: undefined });
+    checkCg.setAutoShapes([]);
+  }
+  checkCg.redrawAll();
+}
+
+function setCheckSide(c) {
+  checkSide = c;
+  document.querySelectorAll('#check-side button').forEach((b) => b.classList.toggle('on', b.dataset.color === c));
+  $('check-side').parentElement.classList.remove('need');
+  if (checkState) runCheck(); else checkCg && checkCg.set({ orientation: c });
+}
+
+// "8. Bd3" / "8... Bd3" for ply i of a game starting at startFen
+function moveLabel(i, san, startFen) {
+  const parts = (startFen || '').split(/\s+/);
+  const startBlack = parts[1] === 'b';
+  const startNo = parseInt(parts[5], 10) || 1;
+  const p = i + (startBlack ? 1 : 0);
+  const no = startNo + Math.floor(p / 2);
+  return p % 2 === 0 ? `${no}. ${san}` : `${no}... ${san}`;
+}
+
+function runCheck() {
+  const text = $('check-pgn').value;
+  $('check-error').textContent = '';
+  if (!text.trim()) { $('check-error').textContent = 'Paste a game first.'; return; }
+  if (!checkSide) {
+    $('check-side').parentElement.classList.add('need');
+    $('check-error').textContent = 'Which side did you play?';
+    return;
+  }
+  const { lines, errors } = parsePgn(text, checkSide);
+  const game = lines[0];
+  if (!game) {
+    $('check-error').textContent = errors[0] || 'No moves found in that PGN.';
+    $('check-result').hidden = true;
+    checkState = null;
+    return;
+  }
+  const sideName = checkSide === 'white' ? 'White' : 'Black';
+  const mine = entries.filter((e) => e.color === checkSide);
+  const rep = mine.flatMap((e) => entryLines(e).lines);
+  const res = checkGame(game, checkSide, rep);
+
+  const fens = [];
+  const c = new Chess(game.startFen);
+  fens.push(c.fen());
+  for (const m of game.moves) { c.move(m.san); fens.push(c.fen()); }
+  checkState = { game, res, fens, cur: res.matched };
+
+  const total = game.moves.length;
+  const lbl = (i) => moveLabel(i, game.moves[i].san, game.startFen);
+  const list = (ms) => ms.map((m) => `<b>${moveLabel(res.matched, m.san, game.startFen)}</b>`).join(', ');
+  const moveNo = (i) => lbl(i).split('.')[0];
+  let head = '';
+  let detail = '';
+  if (res.status === 'noPrep') {
+    head = 'Not in your prep';
+    detail = mine.length
+      ? `None of your ${sideName} PGNs start from this position.`
+      : `You have no ${sideName} PGNs in Set up yet.`;
+  } else if (res.status === 'complete') {
+    head = 'The whole game is in your prep';
+    detail = `All ${total} half-moves follow your ${sideName} PGNs.`;
+  } else if (res.status === 'you') {
+    head = res.matched === 0 ? 'You left your prep on move 1' : `You left your prep on move ${moveNo(res.matched)}`;
+    detail = `You played <b class="bad">${lbl(res.matched)}</b>. Your prep has ${list(res.expected)}.`;
+  } else if (res.status === 'opponent') {
+    head = `Your opponent left your prep on move ${moveNo(res.matched)}`;
+    detail = `They played <b class="bad">${lbl(res.matched)}</b>, which your PGNs don't cover. ` +
+      `Your prep only has ${list(res.expected)} here.`;
+  } else if (res.status === 'prepEnded') {
+    head = `Your prep ran out after move ${moveNo(res.matched - 1)}`;
+    detail = `Your PGNs stop after <b class="good">${lbl(res.matched - 1)}</b>. ` +
+      `The game went on with <b>${lbl(res.matched)}</b>.`;
+  }
+  $('check-head').textContent = head;
+  $('check-detail').innerHTML = detail;
+  $('check-bar').style.width = `${total ? (100 * res.matched) / total : 0}%`;
+  $('check-count').textContent = `${res.matched} of ${plural(total, 'half-move')} in your prep` +
+    (res.matched ? `, through ${lbl(res.matched - 1)}` : '');
+  const src = [...new Set(res.sources.map((s) => s.split(' · line ')[0]))];
+  $('check-sources').textContent = src.length && res.matched
+    ? `From: ${src.slice(0, 3).join(', ')}${src.length > 3 ? ` and ${src.length - 3} more` : ''}`
+    : '';
+
+  const box = $('check-moves');
+  box.replaceChildren();
+  game.moves.forEach((m, i) => {
+    const label = lbl(i);
+    const showNo = i === 0 || label.indexOf('...') === -1;
+    if (showNo) box.append(el('span', { className: 'num', textContent: label.slice(0, label.indexOf(' ') + 1) }));
+    const cls = 'mv' + (i < res.matched ? ' in' : '') + (i === res.matched && res.status !== 'prepEnded' ? ' dev' : '');
+    const span = el('span', { className: cls, textContent: m.san });
+    span.dataset.ply = i + 1;
+    span.addEventListener('click', () => gotoCheck(i + 1));
+    box.append(span, ' ');
+  });
+  $('check-result').hidden = false;
+  gotoCheck(res.matched);
+}
+
+// Show the position after `n` plies. At the point where the game left the prep,
+// draw the move played (red) and the prep moves (green).
+function gotoCheck(n) {
+  if (!checkState) return;
+  const { game, res, fens } = checkState;
+  n = Math.max(0, Math.min(n, game.moves.length));
+  checkState.cur = n;
+  const last = n > 0 ? game.moves[n - 1] : null;
+  const fen = fens[n];
+  checkCg.set({
+    fen,
+    orientation: checkSide,
+    turnColor: fen.split(' ')[1] === 'w' ? 'white' : 'black',
+    lastMove: last ? [last.from, last.to] : undefined,
+    check: new Chess(fen).inCheck(),
+  });
+  const shapes = [];
+  if (n === res.matched && res.played && res.status !== 'complete') {
+    for (const m of res.expected) shapes.push({ orig: m.from, dest: m.to, brush: 'green' });
+    shapes.push({ orig: res.played.from, dest: res.played.to, brush: res.status === 'prepEnded' ? 'blue' : 'red' });
+  }
+  checkCg.setAutoShapes(shapes);
+  $('check-moves').querySelectorAll('.mv').forEach((s) => s.classList.toggle('cur', +s.dataset.ply === n));
+}
+
 // ---------- wiring ----------
 window.addEventListener('DOMContentLoaded', () => {
   $('btn-train').addEventListener('click', () => show('train'));
@@ -557,6 +703,16 @@ window.addEventListener('DOMContentLoaded', () => {
   $('btn-skip').addEventListener('click', () => startTraining());
   $('btn-restart').addEventListener('click', () => startTraining(line));
   $('btn-hint').addEventListener('click', hint);
+  $('btn-check').addEventListener('click', () => show('check'));
+  $('btn-check-run').addEventListener('click', runCheck);
+  document.querySelectorAll('#check-side button').forEach((b) =>
+    b.addEventListener('click', () => setCheckSide(b.dataset.color)));
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.view !== 'check' || !checkState) return;
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key];
+    if (d) { e.preventDefault(); gotoCheck(checkState.cur + d); }
+  });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'train') return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
@@ -564,7 +720,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'h') hint();
     if (e.key === 'r') startTraining(line);
   });
-  window.addEventListener('resize', () => cg && cg.redrawAll());
+  window.addEventListener('resize', () => { cg && cg.redrawAll(); checkCg && checkCg.redrawAll(); });
   show('home');
 });
 
@@ -579,6 +735,8 @@ window.__trainer = {
   allLines,
   parsePgn,
   get entries() { return entries; },
+  get check() { return checkState; },
+  get checkShapes() { return checkCg && checkCg.state.drawable.autoShapes; },
   exportText,
   importText: (t) => { const r = importText(t); renderSetup(); return r; },
 };

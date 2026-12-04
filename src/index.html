@@ -20,6 +20,7 @@
       <div class="home-actions">
         <button id="btn-train" class="big primary">Train</button>
         <button id="btn-setup" class="big">Set up</button>
+        <button id="btn-check" class="big">Game check</button>
       </div>
     </div>
   </main>
@@ -56,6 +57,41 @@
     <p class="muted history-note">Earlier versions of your PGN list, saved automatically in this browser.</p>
     <div id="history-list" class="history-list"></div>
   </dialog>
+
+  <!-- Game check -->
+  <main id="view-check" class="view check" hidden>
+    <header class="bar">
+      <button class="ghost" data-home>← Back</button>
+      <h2>Game check</h2>
+      <div class="bar-right"></div>
+    </header>
+    <div class="train-layout">
+      <div class="board-shell">
+        <div id="check-board" class="cg-wrap-host"></div>
+      </div>
+      <aside class="panel check-panel">
+        <textarea id="check-pgn" spellcheck="false" placeholder="Paste a game's PGN here"></textarea>
+        <div class="check-side">
+          <span class="muted">I played</span>
+          <div id="check-side" class="seg" role="group">
+            <button type="button" data-color="white">White</button>
+            <button type="button" data-color="black">Black</button>
+          </div>
+        </div>
+        <button id="btn-check-run" class="primary">Check game</button>
+        <p id="check-error" class="check-error"></p>
+        <div id="check-result" class="check-result" hidden>
+          <h3 id="check-head"></h3>
+          <p id="check-detail" class="check-detail"></p>
+          <div class="progress"><div id="check-bar"></div></div>
+          <p id="check-count" class="muted check-small"></p>
+          <p id="check-moves" class="moves check-moves"></p>
+          <p id="check-sources" class="muted check-small"></p>
+          <p class="muted check-small">Click a move to see that position. ← → step through the game.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
 
   <!-- Train -->
   <main id="view-train" class="view train" hidden>

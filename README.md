@@ -49,6 +49,13 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   and **Next line**.
   - Keys: **H** shows a hint arrow, **R** restarts the line, **N** (or **Enter** on the
     completion card) goes to the next line.
+- **Game check**: paste a game's PGN (e.g. from chess.com or Lichess), pick the side you
+  played, and press **Check game**. It compares the game move by move with all your PGNs
+  for that side (ticked or not) and tells you how far the game followed your prep, and
+  whether you left it, your opponent left it, or your prep ran out. The board opens at
+  that point, with your prep's move(s) in green and the move played in red. Click any
+  move, or use ← / →, to step through the game. Matching follows move order, so a game
+  that reaches a prepared position by a different move order counts as leaving the prep.
 
 ## Develop / rebuild
 
@@ -76,6 +83,7 @@ Layout:
 | `index.html`, `dist/` | Built app (open this) |
 | `src/main.js` | UI and training logic |
 | `src/pgn.js` | PGN parser: games, then variations, then validated lines |
+| `src/gameCheck.js` | Compares a played game with your prep (Game check) |
 | `src/examples.js` | Sample openings |
 | `src/style.css` | Styles (imports the chessground board and piece CSS) |
 | `build.mjs`, `serve.mjs` | Build script and optional local server |

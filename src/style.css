@@ -180,7 +180,7 @@ textarea:focus { border-color: var(--accent); }
   position: relative; flex: none;
   border-radius: 4px; box-shadow: var(--shadow);
 }
-#board, #board .cg-wrap { width: 100%; height: 100%; }
+#board, #board .cg-wrap, #check-board, #check-board .cg-wrap { width: 100%; height: 100%; }
 .panel {
   width: 280px; display: flex; flex-direction: column; gap: 12px;
   background: var(--surface); border: 1px solid var(--line);
@@ -205,6 +205,30 @@ textarea:focus { border-color: var(--accent); }
   .board-shell { --size: min(calc(100vw - 32px), 70vh); }
   .panel { width: var(--size, 100%); max-width: calc(100vw - 32px); }
 }
+
+/* ---------- game check ---------- */
+.check-panel { width: 320px; }
+.check-panel textarea { min-height: 140px; max-height: 40vh; }
+.check-side { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.check-side.need .seg { border-color: var(--bad); }
+.check-error { margin: 0; color: var(--bad); font-size: 13px; }
+.check-error:empty { display: none; }
+.check-result { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.check-result h3 { font-size: 17px; }
+.check-result p { margin: 0; }
+.check-detail { font-size: 14px; line-height: 1.5; }
+.check-detail b { font-weight: 600; }
+.check-detail .good { color: var(--good); }
+.check-detail .bad { color: var(--bad); }
+#check-bar { height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+.check-small { font-size: 12px; }
+.check-moves { max-height: 30vh; overflow: auto; min-height: 0; }
+.check-moves .num { color: var(--muted); opacity: .7; }
+.check-moves .mv { cursor: pointer; border-radius: 4px; padding: 0 2px; }
+.check-moves .mv:hover { background: var(--bg); }
+.check-moves .mv.in { color: var(--text); font-weight: 600; }
+.check-moves .mv.dev { color: var(--bad); font-weight: 600; }
+.check-moves .mv.cur { outline: 1.5px solid var(--accent); }
 
 /* wrong-move X */
 .wrong-x {

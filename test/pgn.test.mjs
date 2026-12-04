@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parsePgn, formatMoves } from '../src/pgn.js';
 import { EXAMPLE_WHITE, EXAMPLE_BLACK } from '../src/examples.js';
 import { formatExport, parseExport } from '../src/exportFormat.js';
+import { checkGame } from '../src/gameCheck.js';
 
 const sans = (l) => l.moves.map((m) => m.san).join(' ');
 let n = 0;
@@ -92,6 +93,35 @@ t('import tolerates missing meta and junk before first header', () => {
     { name: 'B', color: 'black', enabled: true, pgn: '1. e4 *' },
   ]);
   assert.deepEqual(parseExport('just some text'), []);
+});
+
+t('game check: deviations, prep end, full match', () => {
+  const rep = parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5) a6 4. Ba4 Nf6 *', 'white').lines;
+  const g = (pgn) => parsePgn(pgn, 'white').lines[0];
+  // opponent leaves prep
+  let r = checkGame(g('1. e4 e5 2. Nf3 d6 3. d4 *'), 'white', rep);
+  assert.equal(r.status, 'opponent'); assert.equal(r.matched, 3);
+  assert.deepEqual(r.expected.map((m) => m.san), ['Nc6']); assert.equal(r.played.san, 'd6');
+  // user leaves prep
+  r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. d4 exd4 *'), 'white', rep);
+  assert.equal(r.status, 'you'); assert.equal(r.matched, 4);
+  assert.deepEqual(r.expected.map((m) => m.san).sort(), ['Bb5', 'Bc4']);
+  // prep runs out (variation 3. Bc4 Bc5 ends)
+  r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 *'), 'white', rep);
+  assert.equal(r.status, 'prepEnded'); assert.equal(r.matched, 6);
+  // game ends inside prep
+  r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *'), 'white', rep);
+  assert.equal(r.status, 'complete'); assert.equal(r.matched, 6);
+  // first move differs: user (white) deviates at ply 0
+  r = checkGame(g('1. d4 d5 *'), 'white', rep);
+  assert.equal(r.status, 'you'); assert.equal(r.matched, 0);
+  // no repertoire at all
+  r = checkGame(g('1. d4 d5 *'), 'black', []);
+  assert.equal(r.status, 'noPrep');
+  // chess.com style clock comments, user is Black
+  const blackRep = parsePgn('1. e4 c6 2. d4 d5 3. e5 Bf5 *', 'black').lines;
+  r = checkGame(g('[White "a"]\n1. e4 {[%clk 0:09:58]} 1... c6 {[%clk 0:09:59]} 2. d4 d5 3. Nc3 dxe4 1-0'), 'black', blackRep);
+  assert.equal(r.status, 'opponent'); assert.equal(r.matched, 4); assert.equal(r.userPly, false);
 });
 
 console.log(`\n${n} tests passed`);
