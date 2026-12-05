@@ -213,6 +213,9 @@ textarea:focus { border-color: var(--accent); }
 .check-side.need .seg { border-color: var(--bad); }
 .check-error { margin: 0; color: var(--bad); font-size: 13px; }
 .check-error:empty { display: none; }
+.check-note { margin: 0; font-size: 13px; }
+.check-note:empty { display: none; }
+@media (max-width: 900px) { .check-panel { width: 100%; max-width: calc(100vw - 32px); } }
 .check-result { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
 .check-result h3 { font-size: 17px; }
 .check-result p { margin: 0; }

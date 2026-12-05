@@ -124,4 +124,31 @@ t('game check: deviations, prep end, full match', () => {
   assert.equal(r.status, 'opponent'); assert.equal(r.matched, 4); assert.equal(r.userPly, false);
 });
 
+t('game check: transpositions, FEN starts, partial games', () => {
+  const W = parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *', 'white').lines;
+  const g = (pgn) => parsePgn(pgn, 'white', { partial: true }).lines[0];
+  // a move-order transposition into another line stays in prep
+  const both = parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n\n1. Nf3 Nc6 2. e4 e5 3. Bc4 *', 'white').lines;
+  let r = checkGame(g('1. Nf3 Nc6 2. e4 e5 3. Bb5 a6'), 'white', both);
+  assert.equal(r.status, 'prepEnded'); assert.equal(r.matched, 5);
+  // leaving and coming back is reported as a rejoin
+  r = checkGame(g('1. Nf3 Nc6 2. e4 e5 3. Bb5'), 'white', W);
+  assert.equal(r.status, 'you'); assert.equal(r.matched, 0); assert.equal(r.rejoin, 4);
+  // a FEN start inside the prep
+  const B = parsePgn('1. e4 c6 2. d4 d5 *', 'black').lines;
+  r = checkGame(g('[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n1... c6 2. d4 d5'), 'black', B);
+  assert.equal(r.status, 'complete'); assert.equal(r.matched, 3);
+  // a FEN start that is the last position of the prep
+  r = checkGame(g('[FEN "r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4"]\n4. Ba4'), 'white', W);
+  assert.equal(r.status, 'prepEnded'); assert.equal(r.matched, 0);
+  // partial: legal moves before an illegal one are kept and marked
+  const p = parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb6 a6', 'white', { partial: true });
+  assert.equal(p.lines[0].moves.length, 4); assert.equal(p.lines[0].truncated, true); assert.equal(p.errors.length, 1);
+  assert.equal(parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb6 a6', 'white').lines.length, 0);
+  // promotions must match the piece
+  const P = parsePgn('[FEN "8/P7/8/8/8/8/8/k6K w - - 0 1"]\n1. a8=Q Kb2 *', 'white').lines;
+  r = checkGame(g('[FEN "8/P7/8/8/8/8/8/k6K w - - 0 1"]\n1. a8=N Kb2'), 'white', P);
+  assert.equal(r.status, 'you'); assert.equal(r.expected[0].san, 'a8=Q+');
+});
+
 console.log(`\n${n} tests passed`);

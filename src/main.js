@@ -592,24 +592,45 @@ function moveLabel(i, san, startFen) {
 function runCheck() {
   const text = $('check-pgn').value;
   $('check-error').textContent = '';
-  if (!text.trim()) { $('check-error').textContent = 'Paste a game first.'; return; }
+  $('check-note').textContent = '';
+  const fail = (msg) => {
+    $('check-error').textContent = msg;
+    $('check-result').hidden = true;
+    checkState = null;
+    checkCg.set({ fen: 'start', orientation: checkSide || 'white', lastMove: undefined, check: false });
+    checkCg.setAutoShapes([]);
+  };
+  if (!text.trim()) { fail('Paste a game first.'); return; }
   if (!checkSide) {
     $('check-side').parentElement.classList.add('need');
     $('check-error').textContent = 'Which side did you play?';
     return;
   }
-  const { lines, errors } = parsePgn(text, checkSide);
-  const game = lines[0];
+  const { lines, errors } = parsePgn(text, checkSide, { partial: true });
+  // The first game's main line (variations and later games are ignored).
+  const game = lines[0] && lines[0].game === 0 && lines[0].variation === 0 ? lines[0] : null;
   if (!game) {
-    $('check-error').textContent = errors[0] || 'No moves found in that PGN.';
-    $('check-result').hidden = true;
-    checkState = null;
+    const bad = errors[0] && /illegal move "(.*)" at ply 1$/.exec(errors[0]);
+    fail(bad ? `Couldn't read the first move ("${bad[1]}"). Is this a PGN?` : 'No moves found in that PGN.');
     return;
   }
   const sideName = checkSide === 'white' ? 'White' : 'Black';
   const mine = entries.filter((e) => e.color === checkSide);
   const rep = mine.flatMap((e) => entryLines(e).lines);
   const res = checkGame(game, checkSide, rep);
+  const games = new Set(lines.map((l) => l.game)).size;
+  const notes = [];
+  if (game.truncated) {
+    const bad = /illegal move "(.*)" at ply (\d+)$/.exec(errors[0] || '');
+    const where = bad && moveLabel(+bad[2] - 1, bad[1], game.startFen);
+    notes.push(bad
+      ? (bad[1] === '--'
+        ? `A null move (--) on move ${where.split('.')[0]} isn't supported, so only the moves before it were checked.`
+        : `Move ${where} isn't legal there, so only the moves before it were checked.`)
+      : 'Part of this game could not be read, so only the moves before it were checked.');
+  }
+  if (games > 1) notes.push(`That PGN has ${games} games; only the first one was checked.`);
+  $('check-note').textContent = notes.join(' ');
 
   const fens = [];
   const c = new Chess(game.startFen);
@@ -621,23 +642,29 @@ function runCheck() {
   const lbl = (i) => moveLabel(i, game.moves[i].san, game.startFen);
   const list = (ms) => ms.map((m) => `<b>${moveLabel(res.matched, m.san, game.startFen)}</b>`).join(', ');
   const moveNo = (i) => lbl(i).split('.')[0];
+  const rejoin = res.rejoin != null
+    ? ` The game came back into your prep after <b class="good">${lbl(res.rejoin - 1)}</b>.`
+    : '';
   let head = '';
   let detail = '';
   if (res.status === 'noPrep') {
     head = 'Not in your prep';
     detail = mine.length
-      ? `None of your ${sideName} PGNs start from this position.`
+      ? `None of your ${sideName} PGNs reach this game's starting position.` + rejoin
       : `You have no ${sideName} PGNs in Set up yet.`;
   } else if (res.status === 'complete') {
-    head = 'The whole game is in your prep';
-    detail = `All ${total} half-moves follow your ${sideName} PGNs.`;
+    head = game.truncated ? 'Every move checked is in your prep' : 'The whole game is in your prep';
+    detail = `All ${total} half-moves${game.truncated ? ' checked' : ''} follow your ${sideName} PGNs.`;
   } else if (res.status === 'you') {
-    head = res.matched === 0 ? 'You left your prep on move 1' : `You left your prep on move ${moveNo(res.matched)}`;
-    detail = `You played <b class="bad">${lbl(res.matched)}</b>. Your prep has ${list(res.expected)}.`;
+    head = `You left your prep on move ${moveNo(res.matched)}`;
+    detail = `You played <b class="bad">${lbl(res.matched)}</b>. Your prep has ${list(res.expected)}.` + rejoin;
   } else if (res.status === 'opponent') {
     head = `Your opponent left your prep on move ${moveNo(res.matched)}`;
     detail = `They played <b class="bad">${lbl(res.matched)}</b>, which your PGNs don't cover. ` +
-      `Your prep only has ${list(res.expected)} here.`;
+      `Your prep only has ${list(res.expected)} here.` + rejoin;
+  } else if (res.status === 'prepEnded' && res.matched === 0) {
+    head = 'Your prep ends where this game starts';
+    detail = `Your ${sideName} PGNs have no moves from this game's starting position.`;
   } else if (res.status === 'prepEnded') {
     head = `Your prep ran out after move ${moveNo(res.matched - 1)}`;
     detail = `Your PGNs stop after <b class="good">${lbl(res.matched - 1)}</b>. ` +
@@ -691,7 +718,11 @@ function gotoCheck(n) {
     shapes.push({ orig: res.played.from, dest: res.played.to, brush: res.status === 'prepEnded' ? 'blue' : 'red' });
   }
   checkCg.setAutoShapes(shapes);
-  $('check-moves').querySelectorAll('.mv').forEach((s) => s.classList.toggle('cur', +s.dataset.ply === n));
+  $('check-moves').querySelectorAll('.mv').forEach((s) => {
+    const on = +s.dataset.ply === n;
+    s.classList.toggle('cur', on);
+    if (on) s.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 // ---------- wiring ----------

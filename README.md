@@ -54,8 +54,11 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   for that side (ticked or not) and tells you how far the game followed your prep, and
   whether you left it, your opponent left it, or your prep ran out. The board opens at
   that point, with your prep's move(s) in green and the move played in red. Click any
-  move, or use ← / →, to step through the game. Matching follows move order, so a game
-  that reaches a prepared position by a different move order counts as leaving the prep.
+  move, or use ← / →, to step through the game. Matching is by position, so transpositions
+  count as staying in your prep, a game that starts from a `[FEN]` position is checked from
+  there, and if a game leaves your prep and later reaches one of its positions again, that
+  is mentioned too. Only the first game's main line is checked. If a move can't be read
+  (an illegal move or a null move `--`), the moves before it are still checked.
 
 ## Develop / rebuild
 

@@ -54,7 +54,7 @@ function cleanSan(sym) {
   if (/^\$\d+$/.test(s)) return null; // NAG
   s = s.replace(/[!?]+$/, '').replace(/[+#]+$/, '').replace(/[!?]+$/, '');
   s = s.replace(/^0-0-0$/, 'O-O-O').replace(/^0-0$/, 'O-O');
-  if (s === '--' || s === 'Z0') return null; // null move: unsupported
+  if (s === 'Z0') return '--'; // null move: kept so it is reported as unsupported
   if (!s) return null;
   return s;
 }
@@ -137,9 +137,10 @@ function gameName(tags, idx) {
 /**
  * @param {string} text PGN text (may contain several games)
  * @param {'white'|'black'} color side the user trains
+ * @param {{partial?: boolean}} [opts] partial: keep the legal start of a line that has an illegal move
  * @returns {{ lines: Array, errors: string[] }}
  */
-export function parsePgn(text, color) {
+export function parsePgn(text, color, opts = {}) {
   const errors = [];
   const lines = [];
   const seen = new Set();
@@ -156,9 +157,11 @@ export function parsePgn(text, color) {
       const moves = [];
       for (let k = 0; k < sans.length; k++) {
         let mv = null;
-        try { mv = chess.move(sans[k]); } catch (e) { mv = null; }
+        if (sans[k] !== '--') { try { mv = chess.move(sans[k]); } catch (e) { mv = null; } }
         if (!mv) {
           errors.push(`${name}${variants.length > 1 ? ` (line ${vi + 1})` : ''}: illegal move "${sans[k]}" at ply ${k + 1}`);
+          // opts.partial keeps the legal moves before the error (used by Game check)
+          if (opts.partial && moves.length) lines.push({ name, color, startFen, moves, game: gi, variation: vi, truncated: true });
           return;
         }
         moves.push({ san: mv.san, from: mv.from, to: mv.to, promotion: mv.promotion });
@@ -166,7 +169,7 @@ export function parsePgn(text, color) {
       const key = (startFen || '') + '|' + moves.map((m) => m.san).join(' ');
       if (seen.has(key)) return;
       seen.add(key);
-      lines.push({ name, color, startFen, moves, variation: vi });
+      lines.push({ name, color, startFen, moves, game: gi, variation: vi });
     });
   });
   // number variations per game name for display
