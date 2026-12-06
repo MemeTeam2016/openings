@@ -776,6 +776,7 @@ function openSearch() {
         select: (k) => { if (editState) onEditSelect(k); },
       },
     });
+    setupEditPaint();
   }
   if (editState) { /* keep the board being edited */ } else if (searchGame) gotoSearch(searchGame.cur); else showSearchPos();
   redraw(searchCg);
@@ -1298,6 +1299,58 @@ function onEditSelect(key) {
   if (!a) return;
   searchCg.setPieces(new Map([[key, a === 'erase' ? undefined : { role: a.role, color: a.color }]]));
   searchCg.selectSquare(null);
+}
+
+// With a palette piece (or the trash can) picked, pressing on the board and dragging
+// places (or removes) that piece on every square the pointer passes over.
+let paintLast = null;
+let paintPt = null; // last pointer position, to fill in squares skipped by a fast drag
+function editSquareAt(x, y) {
+  const r = $('search-board').querySelector('cg-board').getBoundingClientRect();
+  const f = Math.floor(((x - r.left) / r.width) * 8);
+  const k = Math.floor(((y - r.top) / r.height) * 8);
+  if (f < 0 || f > 7 || k < 0 || k > 7) return null;
+  return searchOrient === 'white' ? 'abcdefgh'[f] + (8 - k) : 'hgfedcba'[f] + (k + 1);
+}
+function paintAt(x, y) {
+  const from = paintPt || { x, y };
+  paintPt = { x, y };
+  const step = $('search-board').querySelector('cg-board').getBoundingClientRect().width / 32;
+  const n = Math.max(1, Math.ceil(Math.hypot(x - from.x, y - from.y) / step));
+  for (let i = 1; i <= n; i++) {
+    const key = editSquareAt(from.x + ((x - from.x) * i) / n, from.y + ((y - from.y) * i) / n);
+    if (!key || key === paintLast) continue;
+    paintLast = key;
+    onEditSelect(key);
+  }
+}
+function setupEditPaint() {
+  const host = $('search-board');
+  const armed = () => editState && editState.armed;
+  // keep chessground from starting its own select/drag while painting
+  const block = (e) => { if (armed()) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } };
+  host.addEventListener('mousedown', block, true);
+  host.addEventListener('touchstart', block, { capture: true, passive: false });
+  host.addEventListener('pointerdown', (e) => {
+    if (!armed() || e.button > 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    paintLast = null;
+    paintPt = null;
+    host.setPointerCapture(e.pointerId);
+    paintAt(e.clientX, e.clientY);
+    const move = (ev) => { if (ev.pointerId === e.pointerId && armed()) paintAt(ev.clientX, ev.clientY); };
+    const up = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      host.removeEventListener('pointermove', move);
+      host.removeEventListener('pointerup', up);
+      host.removeEventListener('pointercancel', up);
+      paintLast = null;
+    };
+    host.addEventListener('pointermove', move);
+    host.addEventListener('pointerup', up);
+    host.addEventListener('pointercancel', up);
+  }, true);
 }
 
 // Castling rights that the piece placement allows (king and rook on their home squares).

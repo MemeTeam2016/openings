@@ -63,7 +63,8 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   underline in the move list); click one to jump there. Only the first game's main line is checked. If a move can't be read
   (an illegal move or a null move `--`), the moves before it are still checked.
 - **Game Search**: set up a position by playing moves on the board, pasting moves or a
-  FEN, or with **Edit board** (place and remove pieces freely, pick the side to move; castling
+  FEN, or with **Edit board** (place and remove pieces freely, or hold the mouse button and drag to place or remove a
+  piece on every square you pass over; pick the side to move; castling
   rights follow from where the kings and rooks stand). Then choose how to match it and which games to search:
   - **Exact**: the same pieces on the same squares, with the same side to move.
   - **Partial**: only the pieces you placed (e.g. five pieces set up with **Edit board**) on
