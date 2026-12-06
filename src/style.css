@@ -345,3 +345,11 @@ input[type="text"]:focus, select:focus { border-color: var(--accent); }
 .palette piece { position: static; display: block; width: 85%; height: 85%; background-size: cover; transform: none !important; pointer-events: none; }
 .palette .erase { font-size: 18px; color: var(--muted); }
 #search-filter-note:empty { display: none; }
+.search-opt.stack .seg { flex-wrap: wrap; border-radius: 16px; justify-content: flex-start; }
+.local-box { display: flex; flex-direction: column; gap: 8px; }
+.local-box p { margin: 0; }
+.local-warn { border-left: 3px solid #c9a227; background: var(--bg); padding: 8px 10px; border-radius: 6px; line-height: 1.45; }
+.local-confirm { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+.local-progress { display: flex; flex-direction: column; gap: 6px; }
+.local-progress button { align-self: flex-start; margin-left: -10px; }
+#local-bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }

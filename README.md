@@ -75,6 +75,12 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   strong players, built from the Lichess broadcast database (about 50 MB, downloaded the first
   time you search and then kept by the browser). It works with all three match types, shows
   the results for White / draws / Black, and lists the closest or highest-rated games first.
+  **My database** searches your own PGN files: **Load PGN files…** converts them inside
+  the browser (nothing is uploaded) with a fast built-in move reader running on several cores,
+  roughly 100-300 MB of PGN per second on a typical computer, and keeps the result in this
+  browser for next time. More files can be added later, and **Remove database** deletes it.
+  Only the main line of each game is kept; Chess960 games and games from set-up positions
+  are skipped. Very large files (several GB) may run out of memory.
   **Masters** asks the Lichess masters explorer (over-the-board games), which only supports
   exact positions: it shows how many master games reached the position and their top games,
   and **Load more games** pages back year by year. **Lichess** and **Chess.com** fetch a
@@ -85,6 +91,10 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   game to see it on the board at the matching position, step through it with ← / →, and
   open it in the Lichess analysis board at that move (a game that starts from a FEN opens at
   that position instead), or on the site it was played on.
+
+**Backspace** goes back one step: out of a game or the board editor in Search games, takes
+back a move on the Search board or in Game check, and returns to the home screen from
+Set up and Train (it is ignored while you are typing in a box).
 
 ## Develop / rebuild
 
@@ -123,6 +133,7 @@ Layout:
 | `src/gameCheck.js` | Compares a played game with your prep (Game check) |
 | `src/search.js` | Position matching for Search games (exact, similar, pawns) |
 | `src/db.js` | Loads and searches the Top games database |
+| `src/fastpgn.js`, `src/localdb.js`, `src/localdbWorker.js` | My database: fast PGN reader, conversion in Web Workers, browser storage |
 | `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |
 | `src/sources.js` | Fetches games from the Lichess explorer, Lichess and chess.com |
 | `src/examples.js` | Sample openings |

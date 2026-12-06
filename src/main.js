@@ -7,6 +7,7 @@ import { checkGame } from './gameCheck.js';
 import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf } from './search.js';
 import { mastersQuery, mastersGame, lichessGames, chessComGames } from './sources.js';
 import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
+import { convertFiles, saveLocalDb, loadLocalDb, deleteLocalDb, appendDb } from './localdb.js';
 
 // ---------- storage ----------
 // entries: [{ id, name, color: 'white'|'black', enabled, pgn }]
@@ -884,7 +885,9 @@ function updateSearchOpts() {
   if (player) {
     $('search-user').placeholder = searchSrc === 'lichess' ? 'Lichess username' : 'Chess.com username';
   }
-  $('search-src-note').textContent = searchSrc === 'top' ? topNote() : !player
+  $('local-box').hidden = searchSrc !== 'local';
+  if (searchSrc === 'local') ensureLocal();
+  $('search-src-note').textContent = searchSrc === 'local' ? '' : searchSrc === 'top' ? topNote() : !player
     ? (searchMode === 'exact'
       ? 'Over-the-board master games from the Lichess explorer.'
       : 'Master games can only be searched by exact position. Pick Lichess or Chess.com to search a player\'s games instead.')
@@ -901,6 +904,96 @@ function updateSearchOpts() {
 
 let topManifest = null;
 let topDb = null;
+
+// ---------- My database ----------
+let localDb = null;
+let localChecked = false;
+let localBusy = null; // running conversion
+let localFiles = null; // files waiting for the user to confirm
+const MB = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+const CORES = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+const MB_PER_SEC = 15 * CORES; // measured: about 15-20 MB of plain PGN per second per core
+
+function ensureLocal() {
+  renderLocal();
+  if (localChecked) return;
+  localChecked = true;
+  loadLocalDb().then((db) => { if (db && !localDb) localDb = db; renderLocal(); });
+}
+
+function estimate(bytes) {
+  const sec = bytes / 1e6 / MB_PER_SEC + 2;
+  return sec < 60 ? 'under a minute' : `about ${Math.round(sec / 60)} minute${sec < 90 ? '' : 's'}`;
+}
+
+function renderLocal() {
+  const m = localDb && localDb.manifest;
+  $('local-info').textContent = m
+    ? `${m.games.toLocaleString()} games from ${m.files.slice(0, 3).join(', ')}${m.files.length > 3 ? ` and ${m.files.length - 3} more` : ''}` +
+      (m.skipped ? ` (${m.skipped.toLocaleString()} skipped: Chess960, set-up positions or unreadable).` : '.')
+    : localChecked ? 'No database loaded in this browser yet.' : '';
+  $('local-rate').textContent = `${estimate(1e9)} per GB on this computer`;
+  $('btn-local-add').textContent = m ? 'Add PGN files…' : 'Load PGN files…';
+  $('btn-local-add').disabled = !!localBusy;
+  $('btn-local-remove').hidden = !m || !!localBusy;
+}
+
+function pickLocalFiles(files) {
+  if (!files.length) return;
+  localFiles = [...files];
+  const size = localFiles.reduce((t, f) => t + f.size, 0);
+  const names = localFiles.length === 1 ? localFiles[0].name : `${localFiles.length} files`;
+  $('local-confirm-text').textContent = `Convert ${names} (${MB(size)})? This takes ${estimate(size)}; keep this tab open until it finishes.` +
+    (localDb ? ` The games are added to the ${localDb.manifest.games.toLocaleString()} already in your database.` : '') +
+    (size > 2e9 ? ' This is over 2 GB, so the browser may run out of memory; splitting the file into smaller ones is safer.' : '');
+  $('local-confirm').hidden = false;
+}
+
+async function startLocalConvert() {
+  const files = localFiles;
+  localFiles = null;
+  $('local-confirm').hidden = true;
+  if (!files) return;
+  $('search-error').textContent = '';
+  $('local-progress').hidden = false;
+  $('btn-local-stop').hidden = false;
+  const t0 = Date.now();
+  const show = (done, total) => {
+    $('local-bar').style.width = `${(100 * done) / total}%`;
+    $('local-progress-text').textContent = `Converting… ${MB(done)} of ${MB(total)} (${Math.round((100 * done) / total)}%)`;
+  };
+  show(0, files.reduce((t, f) => t + f.size, 0));
+  localBusy = convertFiles(files, typeof WORKER_URL !== 'undefined' ? WORKER_URL : null, show);
+  renderLocal();
+  try {
+    const got = await localBusy.promise;
+    $('btn-local-stop').hidden = true;
+    const db = localDb ? appendDb(localDb, got) : got;
+    $('local-progress-text').textContent = `Saving ${db.games.toLocaleString()} games in this browser…`;
+    let kept = true;
+    try { await saveLocalDb(db); } catch (e) { kept = false; console.warn('Saving the database failed:', e); }
+    localDb = db;
+    searchChanged();
+    $('local-progress').hidden = true;
+    $('search-status').textContent = `Converted ${got.games.toLocaleString()} games in ${Math.round((Date.now() - t0) / 1000)} s.` +
+      (kept ? '' : ' The browser would not store them (storage full or a private window), so they last only until this tab is closed.');
+  } catch (e) {
+    $('local-progress').hidden = true;
+    if (e.message !== 'stopped') $('search-error').textContent = `Converting failed: ${e.message}`;
+    else $('search-status').textContent = 'Stopped. Nothing was added.';
+  } finally {
+    localBusy = null;
+    renderLocal();
+  }
+}
+
+async function removeLocalDb() {
+  if (!confirm('Remove your database from this browser? Your PGN files are not affected.')) return;
+  await deleteLocalDb().catch(() => {});
+  localDb = null;
+  searchChanged();
+  renderLocal();
+}
 function topNote() {
   const m = topManifest;
   const yr = (d) => (d || '').slice(0, 4);
@@ -911,11 +1004,24 @@ function topNote() {
     : 'Classical over-the-board games from the Lichess broadcast database (CC BY-SA 4.0), downloaded once and then kept by your browser.';
 }
 
+// A result from a packed database (Top games or My database); game info is built only when shown.
+const RES = { 1: '1-0', 0: '0-1', '=': '½-½', '*': '*' };
+class PackedItem {
+  constructor(db, src, h) { this.db = db; this.src = src; this.g = h.g; this.hit = { ply: h.ply, score: h.score }; this.rep = null; this._game = null; }
+  get res() { return RES[this.db.meta.r[this.g]]; }
+  get game() {
+    if (!this._game) this._game = { ...gameInfo(this.db, this.g), source: this.src, dbIndex: this.g, sans: null };
+    return this._game;
+  }
+  set game(v) { this._game = v; }
+}
+const packedDb = (src) => (src === 'local' ? localDb : topDb);
+
 // SAN of the moves of database game g, up to `upto` plies (all by default).
-function topSans(g, upto = Infinity) {
+function topSans(g, upto = Infinity, db = topDb) {
   const c = new Chess();
   const out = [];
-  for (const m of gameMoves(topDb, g)) {
+  for (const m of gameMoves(db, g)) {
     if (out.length >= upto) break;
     let mv = null;
     try { mv = c.move(m); } catch (e) { mv = null; }
@@ -933,7 +1039,7 @@ function searchRow(item) {
   let at = '';
   if (item.hit && item.hit.ply === 0) at = 'starting position';
   else if (item.hit) {
-    const san = item.rep ? item.rep.moves[item.hit.ply - 1].san : topSans(g.dbIndex, item.hit.ply)[item.hit.ply - 1];
+    const san = item.rep ? item.rep.moves[item.hit.ply - 1].san : topSans(g.dbIndex, item.hit.ply, packedDb(g.source))[item.hit.ply - 1];
     at = `after ${moveLabel(item.hit.ply - 1, san, g.startFen)}`;
   }
   const metaParts = [g.date, g.event, at].filter(Boolean);
@@ -953,7 +1059,7 @@ function searchRow(item) {
 
 function renderSearchResults() {
   const want = $('search-result').value;
-  const list = want ? searchResults.filter((it) => it.game.result === want) : searchResults;
+  const list = want ? searchResults.filter((it) => (it.res || it.game.result) === want) : searchResults;
   const name = { '1-0': 'White win', '½-½': 'draw', '0-1': 'Black win' }[want];
   $('search-filter-note').textContent = want && searchResults.length
     ? `${plural(list.length, name)} of ${plural(searchResults.length, 'game')}` + (list.length > 300 ? ', showing 300.' : '.')
@@ -974,28 +1080,40 @@ async function runSearch() {
   const status = (t) => { if (searchRun === run) $('search-status').textContent = t; };
   const fen = searchPos.fen();
   try {
-    if (searchSrc === 'top') {
-      if (!topDb) {
+    if (searchSrc === 'top' || searchSrc === 'local') {
+      if (searchSrc === 'top' && !topDb) {
         status('Downloading the game database (first time only)…');
         topDb = await loadDb((got, total) => status(
           `Downloading the game database (first time only)… ${Math.round(got / 1e6)} of ${Math.round(total / 1e6)} MB`));
         topManifest = topDb.manifest;
       }
+      if (searchSrc === 'local' && !localDb) {
+        $('search-error').textContent = localBusy ? 'Wait until your PGN files are converted.' : 'Load a PGN file first (Load PGN files…).';
+        status('');
+        return;
+      }
       if (searchRun !== run) return;
+      const pdb = packedDb(searchSrc);
       const thr = +$('search-sim').value;
-      const hits = await searchDb(topDb, searchMode, fen, thr, (done, all) => status(`Searching ${Math.round((100 * done) / all)}%…`));
+      const hits = await searchDb(pdb, searchMode, fen, thr, (done, all) => status(`Searching ${Math.round((100 * done) / all)}%…`));
       if (searchRun !== run) return;
-      if (searchMode === 'similar') hits.sort((a, b) => b.score - a.score || a.g - b.g);
+      const M = pdb.meta;
+      if (searchSrc === 'local') {
+        // your own files are in file order: show the strongest, then the newest games first
+        const key = (g) => (M.we[g] + M.be[g]) * 1e9 + M.d[g];
+        hits.sort((a, b) => (searchMode === 'similar' ? b.score - a.score : 0) || key(b.g) - key(a.g));
+      } else if (searchMode === 'similar') hits.sort((a, b) => b.score - a.score || a.g - b.g);
       let w = 0; let d = 0; let b = 0;
-      for (const h of hits) { const r = topDb.meta.r[h.g]; if (r === '1') w++; else if (r === '0') b++; else if (r === '=') d++; }
-      searchResults = hits.map((h) => ({ game: { ...gameInfo(topDb, h.g), source: 'top', dbIndex: h.g, sans: null }, rep: null, hit: { ply: h.ply, score: h.score } }));
+      for (const h of hits) { const r = M.r[h.g]; if (r === '1') w++; else if (r === '0') b++; else if (r === '=') d++; }
+      searchResults = hits.map((h) => new PackedItem(pdb, searchSrc, h));
       renderSearchResults();
       const what = { exact: 'reached this exact position', similar: `had a position with at least ${Math.round(thr * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
       const n = hits.length;
+      const all = `${pdb.games.toLocaleString()}${searchSrc === 'local' ? ' in your database' : ''}`;
       status(n
-        ? `${plural(n, 'game')} of ${topDb.games.toLocaleString()} ${what} (White won ${pct(w, n)}, draws ${pct(d, n)}, Black won ${pct(b, n)}).` +
+        ? `${plural(n, 'game')} of ${all} ${what} (White won ${pct(w, n)}, draws ${pct(d, n)}, Black won ${pct(b, n)}).` +
           (n > 300 ? ` Showing the ${searchMode === 'similar' ? 'closest' : 'highest-rated'} 300.` : '')
-        : `None of the ${topDb.games.toLocaleString()} games ${what}.`);
+        : `None of the ${all} games ${what}.`);
     } else if (searchSrc === 'masters') {
       status('Searching master games…');
       const d = await mastersQuery(fen, {}, run.signal);
@@ -1100,7 +1218,7 @@ async function moreMasters() {
 
 async function openSearchGame(item) {
   let { game } = item;
-  if (!game.sans && game.source === 'top') game.sans = topSans(game.dbIndex);
+  if (!game.sans && game.dbIndex != null) game.sans = topSans(game.dbIndex, Infinity, packedDb(game.source));
   if (!game.sans) {
     $('search-status').textContent = 'Loading game…';
     try {
@@ -1319,7 +1437,33 @@ window.addEventListener('DOMContentLoaded', () => {
     editState.turn = b.dataset.v; setSearchSeg('edit-turn', b.dataset.v);
   }));
   $('search-result').addEventListener('change', renderSearchResults);
+  $('btn-local-add').addEventListener('click', () => { $('local-file').value = ''; $('local-file').click(); });
+  $('local-file').addEventListener('change', () => pickLocalFiles($('local-file').files));
+  $('btn-local-go').addEventListener('click', startLocalConvert);
+  $('btn-local-cancel').addEventListener('click', () => { localFiles = null; $('local-confirm').hidden = true; });
+  $('btn-local-stop').addEventListener('click', () => localBusy && localBusy.stop());
+  $('btn-local-remove').addEventListener('click', removeLocalDb);
   updateSearchOpts();
+  // Backspace goes back one step: out of a game or the board editor, takes back a move,
+  // or returns to the home screen.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Backspace' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.isContentEditable) return;
+    if ($('history').open) return;
+    const view = document.body.dataset.view;
+    e.preventDefault();
+    if (view === 'search') {
+      if (editState) finishEditor(false);
+      else if (searchGame) closeSearchGame();
+      else undoSearchMove();
+    } else if (view === 'check') {
+      if (checkState) gotoCheck(checkState.cur - 1); else show('home');
+    } else if (view === 'setup' || view === 'train') {
+      clearTimers();
+      show('home');
+    }
+  });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'search' || !searchGame) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -1359,6 +1503,8 @@ window.__trainer = {
   get checkBoard() { return checkCg; },
   get search() { return { results: searchResults, game: searchGame, fen: searchPos.fen(), running: !!searchRun }; },
   get searchBoard() { return searchCg; },
+  pickLocalFiles, startLocalConvert,
+  get localDb() { return localDb; },
   exportText,
   importText: (t) => { const r = importText(t); renderSetup(); return r; },
 };

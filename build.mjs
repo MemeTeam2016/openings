@@ -6,7 +6,20 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 mkdirSync('dist', { recursive: true });
 
+// The "My database" converter runs in Web Workers; its URL carries a content hash too.
 await build({
+  entryPoints: ['src/localdbWorker.js'],
+  bundle: true,
+  format: 'iife',
+  minify: true,
+  target: ['es2020'],
+  outfile: 'dist/localdb-worker.js',
+  legalComments: 'eof',
+});
+const workerHash = createHash('sha256').update(readFileSync('dist/localdb-worker.js')).digest('hex').slice(0, 10);
+
+await build({
+  define: { WORKER_URL: JSON.stringify(`dist/localdb-worker.js?v=${workerHash}`) },
   entryPoints: ['src/main.js'],
   bundle: true,
   format: 'iife',
@@ -31,4 +44,4 @@ const html = readFileSync('src/index.html', 'utf8')
   .replace('dist/app.js"', `dist/app.js?v=${hash('dist/app.js')}"`)
   .replace('dist/app.css"', `dist/app.css?v=${hash('dist/app.css')}"`);
 writeFileSync('index.html', html);
-console.log('Built dist/app.js, dist/app.css and index.html');
+console.log('Built dist/app.js, dist/localdb-worker.js, dist/app.css and index.html');

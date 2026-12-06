@@ -196,13 +196,13 @@ export function gameInfo(db, g) {
   const d = String(M.d[g] || '');
   const date = d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`.replace(/-00/g, '') : '';
   const r = M.r[g];
-  const ro = M.ro[g];
+  const ro = M.ro ? M.ro[g] : -1;
   return {
     white: M.players[M.w[g]], black: M.players[M.b[g]],
-    whiteElo: M.we[g], blackElo: M.be[g],
+    whiteElo: M.we[g] || undefined, blackElo: M.be[g] || undefined,
     result: r === '1' ? '1-0' : r === '0' ? '0-1' : r === '=' ? '½-½' : '*',
     date,
-    event: M.events[M.e[g]] + (M.rl[g] && M.rl[g] !== '?' ? `, round ${M.rl[g]}` : ''),
-    url: ro >= 0 && M.g[g] ? `https://lichess.org/broadcast/${M.rounds[ro]}/${M.g[g]}` : null,
+    event: (M.events[M.e[g]] || '') + (M.rl[g] && M.rl[g] !== '?' ? `${M.events[M.e[g]] ? ', ' : ''}round ${M.rl[g]}` : ''),
+    url: M.url ? M.url[g] || null : ro >= 0 && M.g[g] ? `https://lichess.org/broadcast/${M.rounds[ro]}/${M.g[g]}` : null,
   };
 }

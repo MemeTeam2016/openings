@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT) || 5174;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-const allowed = new Set(['/index.html', '/dist/app.js', '/dist/app.css']);
+const allowed = new Set(['/index.html', '/dist/app.js', '/dist/app.css', '/dist/localdb-worker.js']);
 const dbFile = /^\/db\/(manifest\.json|meta\.json\.gz|games-\d+\.bin\.gz)$/; // the Top games database
 
 createServer(async (req, res) => {

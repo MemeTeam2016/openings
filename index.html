@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Opening Trainer</title>
-  <link rel="stylesheet" href="dist/app.css?v=3a4d49b8e8">
-  <script src="dist/app.js?v=da46dae4e6" defer></script>
+  <link rel="stylesheet" href="dist/app.css?v=91ffacad2f">
+  <script src="dist/app.js?v=44eae10faf" defer></script>
 </head>
 <body data-view="home">
 
@@ -143,6 +143,34 @@
               <button type="button" data-v="masters" title="Live from the Lichess masters explorer (exact positions only)">Masters</button>
               <button type="button" data-v="lichess" title="A Lichess player's recent games">Lichess</button>
               <button type="button" data-v="chesscom" title="A chess.com player's recent games">Chess.com</button>
+              <button type="button" data-v="local" title="Your own PGN files, converted in your browser">My database</button>
+            </div>
+          </div>
+          <div id="local-box" class="local-box" hidden>
+            <p id="local-info" class="check-small"></p>
+            <div id="local-warn" class="local-warn check-small">
+              <b>Before you load a database:</b> your PGN files are read and converted inside this browser
+              and are never uploaded. Converting takes a while for big files: roughly
+              <span id="local-rate">a minute per GB</span>, and the tab has to stay open. Files over about
+              2 GB may run out of memory and fail. The converted games are kept in this browser only
+              (about a quarter of the PGN's size), and only the main line of each game is kept.
+            </div>
+            <div class="search-tools">
+              <button id="btn-local-add" class="ghost">Load PGN files…</button>
+              <button id="btn-local-remove" class="ghost" hidden>Remove database</button>
+            </div>
+            <input id="local-file" type="file" accept=".pgn,.txt" multiple hidden>
+            <div id="local-confirm" class="local-confirm" hidden>
+              <p id="local-confirm-text" class="check-small"></p>
+              <div class="sg-links">
+                <button id="btn-local-go" class="primary">Convert</button>
+                <button id="btn-local-cancel">Cancel</button>
+              </div>
+            </div>
+            <div id="local-progress" class="local-progress" hidden>
+              <div class="progress"><div id="local-bar"></div></div>
+              <p id="local-progress-text" class="muted check-small"></p>
+              <button id="btn-local-stop" class="ghost">Stop</button>
             </div>
           </div>
           <div id="search-user-row" class="search-input" hidden>
