@@ -47,7 +47,11 @@ for (const [gi, sans] of games.entries()) {
   const c = new Chess();
   for (let p = 0; p <= sans.length; p++) {
     const fen = c.fen();
-    for (const [mode, thr] of [['exact', 1], ['pawns', 1], ['similar', 0.9], ['similar', 0.75]]) {
+    // partial: a few of the pieces only (every third one)
+    let k = 0;
+    const sparse = fen.split(' ')[0].replace(/[1-8]/g, (d) => '1'.repeat(+d)).replace(/[a-zA-Z]/g, (ch) => (k++ % 3 ? '1' : ch)) + ' w - - 0 1';
+    for (const [mode, thr, target] of [['exact', 1, fen], ['pawns', 1, fen], ['similar', 0.9, fen], ['similar', 0.75, fen], ['partial', 1, fen], ['partial', 1, sparse]]) {
+      const fen = target;
       const got = await searchDb(db, mode, fen, thr);
       const want = [];
       games.forEach((s, g) => {

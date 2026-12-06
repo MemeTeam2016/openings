@@ -90,7 +90,7 @@ const START = boardOf('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 /**
  * Search the database.
  * @param db from loadDb
- * @param {'exact'|'similar'|'pawns'} mode
+ * @param {'exact'|'partial'|'similar'|'pawns'} mode
  * @param {string} fen
  * @param {number} threshold for 'similar'
  * @returns {Promise<Array<{g:number, ply:number, score:number}>>}
@@ -113,6 +113,7 @@ export async function searchDb(db, mode, fen, threshold = 0.9, onProgress) {
   const out = [];
   const exact = mode === 'exact';
   const pawns = mode === 'pawns';
+  const partial = mode === 'partial';
   const eps = 1e-9;
 
   for (let g = 0; g < games; g++) {
@@ -147,6 +148,8 @@ export async function searchDb(db, mode, fen, threshold = 0.9, onProgress) {
       // check the position after `ply` moves
       if (pawns) {
         if (diff === 0) { best = 1; bestPly = ply; break; }
+      } else if (partial) {
+        if (same === nT) { best = 1; bestPly = ply; break; }
       } else if (exact) {
         if (same === nT && n === nT && (ply & 1) === turn) { best = 1; bestPly = ply; break; }
       } else {

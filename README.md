@@ -1,8 +1,8 @@
 # Opening Trainer
 
 A small, local-only chess opening trainer. Paste your repertoire as PGN, then drill
-random lines on a Lichess-style board. Works offline (no server, no CDN, no account), except **Game Search**, which fetches games
-from Lichess and chess.com.
+random lines on a Lichess-style board. Works offline (no server, no CDN, no account), except **Game Search**, which fetches master games
+from the Lichess explorer and downloads the Top games database.
 
 ## Start it
 
@@ -66,6 +66,8 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   FEN, or with **Edit board** (place and remove pieces freely, pick the side to move; castling
   rights follow from where the kings and rooks stand). Then choose how to match it and which games to search:
   - **Exact**: the same pieces on the same squares, with the same side to move.
+  - **Partial**: only the pieces you placed (e.g. five pieces set up with **Edit board**) on
+    their squares; the rest of the board and the side to move can be anything.
   - **Similar**: at least a chosen share (90% by default) of the pieces on the same squares.
     The share is counted against the position with more pieces, and the best-matching
     position in each game is shown.
@@ -73,7 +75,7 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
 
   **Top games** (the default) searches a database of classical over-the-board games between
   strong players, built from the Lichess broadcast database (about 50 MB, downloaded the first
-  time you search and then kept by the browser). It works with all three match types, shows
+  time you search and then kept by the browser). It works with every match type, shows
   the results for White / draws / Black, and lists the closest or highest-rated games first.
   **My database** searches your own PGN files: **Load PGN files…** converts them inside
   the browser (nothing is uploaded) with a fast built-in move reader running on several cores,
@@ -83,14 +85,11 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   are skipped. Very large files (several GB) may run out of memory.
   **Masters** asks the Lichess masters explorer (over-the-board games), which only supports
   exact positions: it shows how many master games reached the position and their top games,
-  and **Load more games** pages back year by year. **Lichess** and **Chess.com** fetch a
-  player's most recent games (200 to 3000) straight from those sites' public APIs and search
-  them in your browser, with all three match types. Nothing is downloaded in advance, and the
-  games are kept only until the page is closed (only the usernames are remembered). **Result** filters
+  and **Load more games** pages back year by year. **Result** filters
   the list to White wins, draws or Black wins. Click a
   game to see it on the board at the matching position, step through it with ← / →, and
   open it in the Lichess analysis board at that move (a game that starts from a FEN opens at
-  that position instead), or on the site it was played on.
+  that position instead), or on the site it came from.
 
 **Backspace** goes back one step: out of a game or the board editor in Game Search, takes
 back a move on the Search board or in Game check, and returns to the home screen from
@@ -135,7 +134,7 @@ Layout:
 | `src/db.js` | Loads and searches the Top games database |
 | `src/fastpgn.js`, `src/localdb.js`, `src/localdbWorker.js` | My database: fast PGN reader, conversion in Web Workers, browser storage |
 | `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |
-| `src/sources.js` | Fetches games from the Lichess explorer, Lichess and chess.com |
+| `src/sources.js` | Fetches games from the Lichess masters explorer |
 | `src/examples.js` | Sample openings |
 | `src/style.css` | Styles (imports the chessground board and piece CSS) |
 | `build.mjs`, `serve.mjs` | Build script and optional local server |

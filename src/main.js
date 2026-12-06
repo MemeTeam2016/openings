@@ -5,7 +5,7 @@ import { EXAMPLES } from './examples.js';
 import { formatExport, parseExport } from './exportFormat.js';
 import { checkGame } from './gameCheck.js';
 import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf } from './search.js';
-import { mastersQuery, mastersGame, lichessGames, chessComGames } from './sources.js';
+import { mastersQuery, mastersGame } from './sources.js';
 import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
 import { convertFiles, saveLocalDb, loadLocalDb, deleteLocalDb, appendDb } from './localdb.js';
 
@@ -752,7 +752,6 @@ function gotoCheck(n) {
 }
 
 // ---------- search games ----------
-const KEY_SEARCH = 'openingTrainer.search'; // { lichess, chesscom } usernames, nothing else
 let searchCg = null;
 let searchPos = new Chess(); // the position to search for
 let searchStartFen = null; // when the position came from a FEN
@@ -763,11 +762,6 @@ let searchRun = null; // { abort, ... } of the running search
 let searchResults = []; // [{ game, rep, hit }]
 let searchMasters = null; // { fen, ids:Set, nextYear } for "Load more"
 let searchGame = null; // { game, rep, hit, cur } shown on the board
-const gameCache = new Map(); // 'lichess:name:max' -> games
-
-function searchPrefs() {
-  try { return JSON.parse(localStorage.getItem(KEY_SEARCH)) || {}; } catch (e) { return {}; }
-}
 
 function openSearch() {
   if (!searchCg) {
@@ -880,19 +874,12 @@ function updateSearchOpts() {
   setSearchSeg('search-mode', searchMode);
   setSearchSeg('search-src', searchSrc);
   $('search-sim-row').hidden = searchMode !== 'similar';
-  const player = searchSrc === 'lichess' || searchSrc === 'chesscom';
-  $('search-user-row').hidden = !player;
-  if (player) {
-    $('search-user').placeholder = searchSrc === 'lichess' ? 'Lichess username' : 'Chess.com username';
-  }
   $('local-box').hidden = searchSrc !== 'local';
   if (searchSrc === 'local') ensureLocal();
-  $('search-src-note').textContent = searchSrc === 'local' ? '' : searchSrc === 'top' ? topNote() : !player
-    ? (searchMode === 'exact'
+  $('search-src-note').textContent = searchSrc === 'local' ? '' : searchSrc === 'top' ? topNote()
+    : searchMode === 'exact'
       ? 'Over-the-board master games from the Lichess explorer.'
-      : 'Master games can only be searched by exact position. Pick Lichess or Chess.com to search a player\'s games instead.')
-    : 'The player\'s most recent games are fetched straight from ' +
-      (searchSrc === 'lichess' ? 'Lichess' : 'chess.com') + ' and searched in your browser.';
+      : 'The Lichess masters explorer can only search exact positions. Pick Top games or My database for the other match types.';
   $('btn-search-run').disabled = searchSrc === 'masters' && searchMode !== 'exact';
   if (searchSrc === 'top' && !topManifest) {
     fetch('db/manifest.json', { cache: 'no-cache' }).then((r) => r.json()).then((m) => {
@@ -1079,6 +1066,11 @@ async function runSearch() {
   $('btn-search-more').hidden = true;
   const status = (t) => { if (searchRun === run) $('search-status').textContent = t; };
   const fen = searchPos.fen();
+  if (searchMode === 'partial' && !/[a-z]/i.test(fen.split(' ')[0])) {
+    $('search-error').textContent = 'Put at least one piece on the board (Edit board) for a partial search.';
+    searchRun = null;
+    return;
+  }
   try {
     if (searchSrc === 'top' || searchSrc === 'local') {
       if (searchSrc === 'top' && !topDb) {
@@ -1107,7 +1099,7 @@ async function runSearch() {
       for (const h of hits) { const r = M.r[h.g]; if (r === '1') w++; else if (r === '0') b++; else if (r === '=') d++; }
       searchResults = hits.map((h) => new PackedItem(pdb, searchSrc, h));
       renderSearchResults();
-      const what = { exact: 'reached this exact position', similar: `had a position with at least ${Math.round(thr * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
+      const what = { exact: 'reached this exact position', partial: 'had these pieces on these squares', similar: `had a position with at least ${Math.round(thr * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
       const n = hits.length;
       const all = `${pdb.games.toLocaleString()}${searchSrc === 'local' ? ' in your database' : ''}`;
       status(n
@@ -1126,48 +1118,6 @@ async function runSearch() {
           `draws ${pct(d.draws, d.total)}, Black won ${pct(d.black, d.total)}). Showing the top ${searchResults.length}.`
         : 'No master games reached this position.');
       $('btn-search-more').hidden = d.total <= searchResults.length;
-    } else {
-      const user = $('search-user').value.trim();
-      if (!user) { $('search-error').textContent = 'Enter a username.'; status(''); return; }
-      const prefs = searchPrefs();
-      prefs[searchSrc] = user;
-      try { localStorage.setItem(KEY_SEARCH, JSON.stringify(prefs)); } catch (e) { /* not important */ }
-      const max = +$('search-max').value;
-      const site = searchSrc === 'lichess' ? 'Lichess' : 'chess.com';
-      const ck = `${searchSrc}:${user.toLowerCase()}:${max}`;
-      let games = gameCache.get(ck);
-      if (!games) {
-        const got = [];
-        status(`Loading ${user}'s games from ${site}…`);
-        const fetcher = searchSrc === 'lichess' ? lichessGames : chessComGames;
-        await fetcher(user, max, (g) => {
-          got.push(g);
-          if (got.length % 25 === 0) status(`Loading ${user}'s games from ${site}… ${got.length}`);
-        }, run.signal);
-        games = got;
-        gameCache.set(ck, games);
-      }
-      if (searchRun !== run) return;
-      const matcher = makeMatcher(searchMode, fen, +$('search-sim').value);
-      const best = searchMode === 'similar';
-      let done = 0;
-      for (const game of games) {
-        if (!game.rep) game.rep = replay(game);
-        const hit = game.rep && findMatch(game.rep, matcher, best);
-        if (hit) searchResults.push({ game, rep: game.rep, hit });
-        if (++done % 200 === 0) {
-          status(`Searching ${done} of ${games.length} games…`);
-          await new Promise((r) => setTimeout(r)); // keep the page responsive
-          if (searchRun !== run) return;
-        }
-      }
-      if (best) searchResults.sort((a, b) => b.hit.score - a.hit.score);
-      renderSearchResults();
-      const what = { exact: 'reached this exact position', similar: `had a position with at least ${Math.round(+$('search-sim').value * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
-      status(games.length
-        ? `${plural(searchResults.length, 'game')} of ${user}'s last ${plural(games.length, 'game')} on ${site} ${what}.` +
-          (searchResults.length > 300 ? ' Showing the first 300.' : '')
-        : `No games found for ${user} on ${site}.`);
     }
   } catch (e) {
     if (e.name === 'AbortError' || searchRun !== run) return;
@@ -1242,7 +1192,7 @@ async function openSearchGame(item) {
   $('sg-sub').textContent = [game.event, game.date].filter(Boolean).join(' · ');
   $('sg-orig').hidden = !game.url;
   if (game.url) $('sg-orig').href = game.url;
-  $('sg-orig').textContent = game.source === 'chesscom' ? 'Game on chess.com' : 'Game on Lichess';
+  $('sg-orig').textContent = /^https:\/\/lichess\.org\//.test(game.url || '') ? 'Game on Lichess' : 'Original game';
   const box = $('sg-moves');
   box.replaceChildren();
   rep.moves.forEach((m, i) => {
@@ -1373,8 +1323,8 @@ function finishEditor(apply) {
     searchStartFen = fen;
     $('search-fen').value = fen;
     searchChanged();
-    if (!legal) {
-      $('search-error').textContent = `This position can be searched, but it isn't a legal chess position (${why.replace(/^Invalid FEN: /i, '').replace(/\.$/, '')}), so moves can't be played from it.`;
+    if (!legal && searchMode !== 'partial') {
+      $('search-error').textContent = `This position can be searched, but it isn't a legal chess position (${why.replace(/^Invalid FEN: /i, '').replace(/\.$/, '')}), so moves can't be played from it. To find games with just these pieces on these squares, pick Partial.`;
     }
   }
   editState = null;
@@ -1421,11 +1371,9 @@ window.addEventListener('DOMContentLoaded', () => {
     searchMode = b.dataset.v; searchChanged(); updateSearchOpts();
   }));
   document.querySelectorAll('#search-src button').forEach((b) => b.addEventListener('click', () => {
-    if (searchSrc !== b.dataset.v) $('search-user').value = searchPrefs()[b.dataset.v] || '';
     searchSrc = b.dataset.v; searchChanged(); updateSearchOpts();
   }));
   $('search-sim').addEventListener('change', searchChanged);
-  $('search-user').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
   $('btn-search-run').addEventListener('click', runSearch);
   $('btn-search-more').addEventListener('click', moreMasters);
   $('btn-search-back').addEventListener('click', closeSearchGame);

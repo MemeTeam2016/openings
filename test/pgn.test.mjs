@@ -198,6 +198,10 @@ t('search: exact, similar and pawn-structure matching', () => {
   // pawns: any position with pawns on e4/e5 and the rest at home
   fen = after(['e4', 'e5', 'Bc4', 'Bc5', 'Qh5']);
   assert.equal(findMatch(rep, makeMatcher('pawns', fen)).ply, 2);
+  // partial: just these pieces on these squares, any side to move
+  assert.equal(findMatch(rep, makeMatcher('partial', '8/8/8/4p3/B7/8/8/8 b - - 0 1')).ply, 7);
+  assert.equal(findMatch(rep, makeMatcher('partial', '8/8/8/8/8/8/8/R7 w - - 0 1')).ply, 0);
+  assert.equal(findMatch(rep, makeMatcher('partial', '8/8/8/8/8/8/8/N7 w - - 0 1')), null);
   // lichess link
   assert.equal(movetext(['e4', 'e5', 'Nf3']), '1. e4 e5 2. Nf3');
   assert.equal(movetext(['c6', 'd4'], 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'), '1... c6 2. d4');

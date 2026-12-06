@@ -130,6 +130,8 @@ def keep(tags, sans):
 
 def main():
     urls = fetch(LIST).decode().split()
+    # only download from the Lichess database site, whatever the list says
+    urls = [u for u in urls if re.match(r'^https://database\.lichess\.org/broadcast/lichess_db_broadcast_\d{4}-\d{2}\.pgn\.zst$', u)]
     out_path = os.path.join(data, 'classical.tsv')
     total = kept = 0
     with open(out_path, 'w', encoding='utf8', newline='\n') as out:

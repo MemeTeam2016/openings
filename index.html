@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://explorer.lichess.ovh; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>Opening Trainer</title>
   <link rel="stylesheet" href="dist/app.css?v=f13837bf40">
-  <script src="dist/app.js?v=b5bb2cac4e" defer></script>
+  <script src="dist/app.js?v=820b09b1cd" defer></script>
 </head>
 <body data-view="home">
 
@@ -124,6 +125,7 @@
             <span class="muted">Match</span>
             <div id="search-mode" class="seg" role="group">
               <button type="button" data-v="exact" class="on">Exact</button>
+              <button type="button" data-v="partial" title="Games with these pieces on these squares; the rest of the board can be anything">Partial</button>
               <button type="button" data-v="similar">Similar</button>
               <button type="button" data-v="pawns">Pawns</button>
             </div>
@@ -141,8 +143,6 @@
             <div id="search-src" class="seg" role="group">
               <button type="button" data-v="top" class="on" title="Classical games between strong players, downloaded once">Top games</button>
               <button type="button" data-v="masters" title="Live from the Lichess masters explorer (exact positions only)">Masters</button>
-              <button type="button" data-v="lichess" title="A Lichess player's recent games">Lichess</button>
-              <button type="button" data-v="chesscom" title="A chess.com player's recent games">Chess.com</button>
               <button type="button" data-v="local" title="Your own PGN files, converted in your browser">My database</button>
             </div>
           </div>
@@ -172,13 +172,6 @@
               <p id="local-progress-text" class="muted check-small"></p>
               <button id="btn-local-stop" class="ghost">Stop</button>
             </div>
-          </div>
-          <div id="search-user-row" class="search-input" hidden>
-            <input id="search-user" type="text" spellcheck="false" placeholder="Username">
-            <select id="search-max" title="How many of the player's most recent games to search">
-              <option value="200">200 games</option><option value="500" selected>500 games</option>
-              <option value="1000">1000 games</option><option value="3000">3000 games</option>
-            </select>
           </div>
           <div class="search-opt">
             <span class="muted">Result</span>

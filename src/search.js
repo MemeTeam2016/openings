@@ -34,7 +34,7 @@ export function similarity(a, b) {
 }
 
 /**
- * @param {'exact'|'similar'|'pawns'} mode
+ * @param {'exact'|'partial'|'similar'|'pawns'} mode
  * @param {string} fen target position
  * @param {number} [threshold] for 'similar', e.g. 0.9
  * @returns {(board: string, turn: 'w'|'b') => number} score in 0..1, or -1 for no match
@@ -43,6 +43,12 @@ export function makeMatcher(mode, fen, threshold = 0.9) {
   const target = boardOf(fen);
   const turn = turnOf(fen);
   if (mode === 'exact') return (b, t) => (b === target && t === turn ? 1 : -1);
+  if (mode === 'partial') {
+    // every piece in the target on its square; the rest of the board and the side to move can be anything
+    const sq = [];
+    for (let i = 0; i < 64; i++) if (target[i] !== '.') sq.push(i);
+    return (b) => (sq.every((i) => b[i] === target[i]) ? 1 : -1);
+  }
   if (mode === 'pawns') {
     const p = pawnsOf(target);
     return (b) => (pawnsOf(b) === p ? 1 : -1);
