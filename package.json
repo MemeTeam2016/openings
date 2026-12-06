@@ -4,7 +4,7 @@
   "description": "Local-only chess opening trainer",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test/pgn.test.mjs",
+    "test": "node test/pgn.test.mjs && node test/db.test.mjs",
     "start": "node build.mjs && start \"\" index.html",
     "serve": "node serve.mjs"
   },

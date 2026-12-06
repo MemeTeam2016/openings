@@ -1,0 +1,14 @@
+Top games database (the files in this folder)
+
+The games come from the Lichess broadcast database, https://database.lichess.org/#broadcasts,
+games relayed by the official Lichess broadcasts (https://lichess.org/broadcast).
+They are released by Lichess under the Creative Commons Attribution-ShareAlike 4.0 license:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes made: only standard classical games between rated players were kept; engine,
+rapid, blitz and Chess960 games, comments, evaluations and clock times were removed;
+duplicates were dropped; the lowest-rated games were dropped to fit a size limit; and the
+moves were re-encoded in a compact binary format (see tools/pack_db.mjs).
+
+This adapted database is likewise released under CC BY-SA 4.0.
+Rebuild it with tools/fetch_broadcasts.py and tools/pack_db.mjs.

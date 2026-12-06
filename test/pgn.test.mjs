@@ -4,6 +4,8 @@ import { parsePgn, formatMoves } from '../src/pgn.js';
 import { EXAMPLE_WHITE, EXAMPLE_BLACK } from '../src/examples.js';
 import { formatExport, parseExport } from '../src/exportFormat.js';
 import { checkGame } from '../src/gameCheck.js';
+import { boardOf, similarity, makeMatcher, replay, findMatch, movetext, lichessAnalysisUrl } from '../src/search.js';
+import { Chess } from 'chess.js';
 
 const sans = (l) => l.moves.map((m) => m.san).join(' ');
 let n = 0;
@@ -172,6 +174,35 @@ t('game check: line path follows transpositions between lines', () => {
   assert.equal(p(r), 'J1:0-3:start J2:3-6:transpose'); assert.equal(r.path[1].byMove, true);
   // nothing in prep: no path
   assert.deepEqual(checkGame(g('1. d4 d5'), 'black', []).path, []);
+});
+
+t('search: exact, similar and pawn-structure matching', () => {
+  const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  assert.equal(boardOf(START).length, 64);
+  assert.equal(similarity(boardOf(START), boardOf(START)), 1);
+  const game = { sans: 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6'.split(' ') };
+  const rep = replay(game);
+  assert.equal(rep.boards.length, 9);
+  const after = (sans) => { const c = new Chess(); sans.forEach((x) => c.move(x)); return c.fen(); };
+  // exact: Nf3 / Nc6 order transposed still finds the position
+  let fen = after(['Nf3', 'Nc6', 'e4', 'e5']);
+  assert.deepEqual(findMatch(rep, makeMatcher('exact', fen)), { ply: 4, score: 1 });
+  // exact needs the same side to move
+  assert.equal(findMatch(rep, makeMatcher('exact', fen.replace(' w ', ' b '))), null);
+  // similar: one knight on a different square is 31/32
+  fen = after(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']);
+  assert.equal(findMatch(rep, makeMatcher('exact', fen)), null);
+  const s = findMatch(rep, makeMatcher('similar', fen, 0.9), true);
+  assert.equal(s.ply, 4); assert.equal(s.score, 31 / 32); // bishop still on f1: the earliest of the equal scores
+  assert.equal(findMatch(rep, makeMatcher('similar', fen, 1), true), null);
+  // pawns: any position with pawns on e4/e5 and the rest at home
+  fen = after(['e4', 'e5', 'Bc4', 'Bc5', 'Qh5']);
+  assert.equal(findMatch(rep, makeMatcher('pawns', fen)).ply, 2);
+  // lichess link
+  assert.equal(movetext(['e4', 'e5', 'Nf3']), '1. e4 e5 2. Nf3');
+  assert.equal(movetext(['c6', 'd4'], 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'), '1... c6 2. d4');
+  assert.equal(lichessAnalysisUrl(['e4', 'e5'], undefined, 2), 'https://lichess.org/analysis/pgn/1.%20e4%20e5#2');
+  assert.equal(lichessAnalysisUrl(['c6'], 'k7/8/8/8/8/8/8/K7 b - - 0 1', 1, 'k7/8/8/8/8/8/8/K7 w - - 1 2'), 'https://lichess.org/analysis/standard/k7/8/8/8/8/8/8/K7_w_-_-_1_2');
 });
 
 console.log(`\n${n} tests passed`);

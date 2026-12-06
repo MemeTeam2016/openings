@@ -1,7 +1,8 @@
 # Opening Trainer
 
 A small, local-only chess opening trainer. Paste your repertoire as PGN, then drill
-random lines on a Lichess-style board. Works fully offline: no server, no CDN, no account.
+random lines on a Lichess-style board. Works offline (no server, no CDN, no account), except **Search games**, which fetches games
+from Lichess and chess.com.
 
 ## Start it
 
@@ -61,6 +62,29 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   followed and where it transposed from one line into another (also marked with a dotted
   underline in the move list); click one to jump there. Only the first game's main line is checked. If a move can't be read
   (an illegal move or a null move `--`), the moves before it are still checked.
+- **Search games**: set up a position by playing moves on the board, pasting moves or a
+  FEN, or with **Edit board** (place and remove pieces freely, pick the side to move; castling
+  rights follow from where the kings and rooks stand). Then choose how to match it and which games to search:
+  - **Exact**: the same pieces on the same squares, with the same side to move.
+  - **Similar**: at least a chosen share (90% by default) of the pieces on the same squares.
+    The share is counted against the position with more pieces, and the best-matching
+    position in each game is shown.
+  - **Pawns**: the same pawn structure, whatever the other pieces are doing.
+
+  **Top games** (the default) searches a database of classical over-the-board games between
+  strong players, built from the Lichess broadcast database (about 50 MB, downloaded the first
+  time you search and then kept by the browser). It works with all three match types, shows
+  the results for White / draws / Black, and lists the closest or highest-rated games first.
+  **Masters** asks the Lichess masters explorer (over-the-board games), which only supports
+  exact positions: it shows how many master games reached the position and their top games,
+  and **Load more games** pages back year by year. **Lichess** and **Chess.com** fetch a
+  player's most recent games (200 to 3000) straight from those sites' public APIs and search
+  them in your browser, with all three match types. Nothing is downloaded in advance, and the
+  games are kept only until the page is closed (only the usernames are remembered). **Result** filters
+  the list to White wins, draws or Black wins. Click a
+  game to see it on the board at the matching position, step through it with ← / →, and
+  open it in the Lichess analysis board at that move (a game that starts from a FEN opens at
+  that position instead), or on the site it was played on.
 
 ## Develop / rebuild
 
@@ -79,6 +103,14 @@ committed, and GitHub Pages serves the `main` branch root:
 npm run build && git add -A && git commit -m "Update" && git push
 ```
 
+To rebuild the Top games database (downloads about 1 GB from database.lichess.org into a
+folder outside the repo, needs `pip install zstandard`):
+
+```bash
+python tools/fetch_broadcasts.py ../openings-data
+node tools/pack_db.mjs ../openings-data/classical.tsv db 50
+```
+
 Saved PGNs live in each browser, so the online site and your local copy each keep their own.
 
 Layout:
@@ -89,6 +121,10 @@ Layout:
 | `src/main.js` | UI and training logic |
 | `src/pgn.js` | PGN parser: games, then variations, then validated lines |
 | `src/gameCheck.js` | Compares a played game with your prep (Game check) |
+| `src/search.js` | Position matching for Search games (exact, similar, pawns) |
+| `src/db.js` | Loads and searches the Top games database |
+| `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |
+| `src/sources.js` | Fetches games from the Lichess explorer, Lichess and chess.com |
 | `src/examples.js` | Sample openings |
 | `src/style.css` | Styles (imports the chessground board and piece CSS) |
 | `build.mjs`, `serve.mjs` | Build script and optional local server |
@@ -108,6 +144,10 @@ This app bundles the following open-source software into `dist/`:
 - **[chess.js](https://github.com/jhlywa/chess.js)** 1.4.0, move generation and validation,
   © Jeff Hlywa, **BSD-2-Clause**.
   License: [`licenses/chess.js-BSD-2-Clause.txt`](licenses/chess.js-BSD-2-Clause.txt)
+- **Top games database** (`db/`): games from the
+  [Lichess broadcast database](https://database.lichess.org/#broadcasts), © Lichess and the
+  broadcasters, **CC BY-SA 4.0**. Trimmed and re-encoded for this app (see
+  [`db/LICENSE.txt`](db/LICENSE.txt)); the trimmed database is CC BY-SA 4.0 as well.
 - **[esbuild](https://github.com/evanw/esbuild)** (MIT), used only at build time. It is not
   included in the built app.
 

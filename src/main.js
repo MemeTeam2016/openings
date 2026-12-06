@@ -4,6 +4,9 @@ import { parsePgn, formatMoves } from './pgn.js';
 import { EXAMPLES } from './examples.js';
 import { formatExport, parseExport } from './exportFormat.js';
 import { checkGame } from './gameCheck.js';
+import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf } from './search.js';
+import { mastersQuery, mastersGame, lichessGames, chessComGames } from './sources.js';
+import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
 
 // ---------- storage ----------
 // entries: [{ id, name, color: 'white'|'black', enabled, pgn }]
@@ -126,7 +129,7 @@ function allLines() {
 
 // ---------- view switching ----------
 const $ = (id) => document.getElementById(id);
-const views = ['home', 'setup', 'train', 'check'];
+const views = ['home', 'setup', 'train', 'check', 'search'];
 function show(view) {
   for (const v of views) $(`view-${v}`).hidden = v !== view;
   document.body.dataset.view = view;
@@ -134,6 +137,7 @@ function show(view) {
   if (view === 'setup') renderSetup();
   if (view === 'train') startTraining();
   if (view === 'check') openCheck();
+  if (view === 'search') openSearch();
 }
 
 // ---------- home ----------
@@ -746,6 +750,520 @@ function gotoCheck(n) {
   });
 }
 
+// ---------- search games ----------
+const KEY_SEARCH = 'openingTrainer.search'; // { lichess, chesscom } usernames, nothing else
+let searchCg = null;
+let searchPos = new Chess(); // the position to search for
+let searchStartFen = null; // when the position came from a FEN
+let searchMode = 'exact';
+let searchSrc = 'top';
+let searchOrient = 'white';
+let searchRun = null; // { abort, ... } of the running search
+let searchResults = []; // [{ game, rep, hit }]
+let searchMasters = null; // { fen, ids:Set, nextYear } for "Load more"
+let searchGame = null; // { game, rep, hit, cur } shown on the board
+const gameCache = new Map(); // 'lichess:name:max' -> games
+
+function searchPrefs() {
+  try { return JSON.parse(localStorage.getItem(KEY_SEARCH)) || {}; } catch (e) { return {}; }
+}
+
+function openSearch() {
+  if (!searchCg) {
+    searchCg = Chessground($('search-board'), {
+      coordinates: true,
+      animation: { enabled: true, duration: 150 },
+      highlight: { lastMove: true, check: true },
+      drawable: { enabled: false, visible: true },
+      movable: { free: false, showDests: true },
+      events: {
+        move: (o, d) => { if (!editState) onSearchMove(o, d); },
+        select: (k) => { if (editState) onEditSelect(k); },
+      },
+    });
+  }
+  if (editState) { /* keep the board being edited */ } else if (searchGame) gotoSearch(searchGame.cur); else showSearchPos();
+  redraw(searchCg);
+}
+
+function searchDests() {
+  const dests = new Map();
+  let list = [];
+  try { list = searchPos.moves({ verbose: true }); } catch (e) { list = []; } // edited, illegal position
+  for (const m of list) {
+    if (!dests.has(m.from)) dests.set(m.from, []);
+    dests.get(m.from).push(m.to);
+  }
+  return dests;
+}
+
+function showSearchPos() {
+  const hist = searchPos.history({ verbose: true });
+  const last = hist[hist.length - 1];
+  const turn = searchPos.turn() === 'w' ? 'white' : 'black';
+  searchCg.set({
+    fen: searchPos.fen(),
+    orientation: searchOrient,
+    turnColor: turn,
+    lastMove: last ? [last.from, last.to] : undefined,
+    check: safeInCheck(searchPos),
+    viewOnly: false,
+    movable: { color: turn, dests: searchDests(), free: false },
+    draggable: { deleteOnDropOff: false },
+  });
+  searchCg.setAutoShapes([]);
+  $('search-pos-moves').textContent = hist.length ? formatMoves(hist.map((m) => m.san), searchStartFen || undefined) : '';
+}
+
+function onSearchMove(from, to) {
+  let mv = null;
+  try { mv = searchPos.move({ from, to, promotion: 'q' }); } catch (e) { mv = null; }
+  if (!mv) { showSearchPos(); return; }
+  showSearchPos();
+  searchChanged();
+}
+
+// The position changed: old results no longer apply.
+function searchChanged() {
+  if (searchRun) searchRun.abort();
+  searchResults = [];
+  searchMasters = null;
+  $('search-results').replaceChildren();
+  $('search-status').textContent = '';
+  $('search-error').textContent = '';
+  $('btn-search-more').hidden = true;
+}
+
+function loadSearchInput() {
+  const text = $('search-fen').value.trim();
+  if (!text) { resetSearchPos(); return; }
+  searchChanged(); // also clears the old error
+  // A FEN has 8 ranks separated by '/'.
+  if (/^[1-8pnbrqkPNBRQK]+(\/[1-8pnbrqkPNBRQK]+){7}(\s|$)/.test(text)) {
+    let fen = text.split(/\s+/).length >= 4 ? text : `${text.split(/\s+/)[0]} ${text.split(/\s+/)[1] || 'w'} - - 0 1`;
+    try { searchPos = new Chess(fen); } catch (e) { $('search-error').textContent = 'That FEN is not a legal position.'; return; }
+    searchStartFen = searchPos.fen();
+  } else {
+    const { lines, errors } = parsePgn(text, 'white', { partial: true });
+    const l = lines[0];
+    if (!l) { $('search-error').textContent = "That isn't a list of moves or a FEN."; return; }
+    searchPos = new Chess(l.startFen);
+    searchStartFen = l.startFen || null;
+    for (const m of l.moves) searchPos.move(m.san);
+    const bad = l.truncated && /illegal move "(.*)" at ply (\d+)$/.exec(errors[0] || '');
+    if (bad) $('search-error').textContent = `Move ${moveLabel(+bad[2] - 1, bad[1], l.startFen)} isn't legal there, so the position is from just before it.`;
+  }
+  showSearchPos();
+}
+
+function resetSearchPos() {
+  searchPos = new Chess();
+  searchStartFen = null;
+  showSearchPos();
+  searchChanged();
+}
+
+function undoSearchMove() {
+  if (!searchPos.history().length) return;
+  // chess.js loaded from a FEN can still undo the moves played after it
+  searchPos.undo();
+  showSearchPos();
+  searchChanged();
+}
+
+function setSearchSeg(id, v) {
+  document.querySelectorAll(`#${id} button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+}
+
+function updateSearchOpts() {
+  setSearchSeg('search-mode', searchMode);
+  setSearchSeg('search-src', searchSrc);
+  $('search-sim-row').hidden = searchMode !== 'similar';
+  const player = searchSrc === 'lichess' || searchSrc === 'chesscom';
+  $('search-user-row').hidden = !player;
+  if (player) {
+    $('search-user').placeholder = searchSrc === 'lichess' ? 'Lichess username' : 'Chess.com username';
+  }
+  $('search-src-note').textContent = searchSrc === 'top' ? topNote() : !player
+    ? (searchMode === 'exact'
+      ? 'Over-the-board master games from the Lichess explorer.'
+      : 'Master games can only be searched by exact position. Pick Lichess or Chess.com to search a player\'s games instead.')
+    : 'The player\'s most recent games are fetched straight from ' +
+      (searchSrc === 'lichess' ? 'Lichess' : 'chess.com') + ' and searched in your browser.';
+  $('btn-search-run').disabled = searchSrc === 'masters' && searchMode !== 'exact';
+  if (searchSrc === 'top' && !topManifest) {
+    fetch('db/manifest.json', { cache: 'no-cache' }).then((r) => r.json()).then((m) => {
+      topManifest = m;
+      if (searchSrc === 'top') $('search-src-note').textContent = topNote();
+    }).catch(() => {});
+  }
+}
+
+let topManifest = null;
+let topDb = null;
+function topNote() {
+  const m = topManifest;
+  const yr = (d) => (d || '').slice(0, 4);
+  return m
+    ? `${m.games.toLocaleString()} classical over-the-board games, ${yr(m.from)}–${yr(m.to)}, between players ` +
+      `averaging ${m.minAvgElo}+ rating, from the Lichess broadcast database (CC BY-SA 4.0). ` +
+      `${Math.round(m.bytes / 1e6)} MB, downloaded once and then kept by your browser.`
+    : 'Classical over-the-board games from the Lichess broadcast database (CC BY-SA 4.0), downloaded once and then kept by your browser.';
+}
+
+// SAN of the moves of database game g, up to `upto` plies (all by default).
+function topSans(g, upto = Infinity) {
+  const c = new Chess();
+  const out = [];
+  for (const m of gameMoves(topDb, g)) {
+    if (out.length >= upto) break;
+    let mv = null;
+    try { mv = c.move(m); } catch (e) { mv = null; }
+    if (!mv) break;
+    out.push(mv.san);
+  }
+  return out;
+}
+
+const resultClass = (r) => (r === '1-0' ? 'w' : r === '0-1' ? 'b' : 'd');
+
+function searchRow(item) {
+  const g = item.game;
+  const elo = (n) => (n ? ` (${n})` : '');
+  let at = '';
+  if (item.hit && item.hit.ply === 0) at = 'starting position';
+  else if (item.hit) {
+    const san = item.rep ? item.rep.moves[item.hit.ply - 1].san : topSans(g.dbIndex, item.hit.ply)[item.hit.ply - 1];
+    at = `after ${moveLabel(item.hit.ply - 1, san, g.startFen)}`;
+  }
+  const metaParts = [g.date, g.event, at].filter(Boolean);
+  const b = el('button', { className: 'sr', type: 'button' }, [
+    el('span', { className: 'who' }, [
+      el('span', { textContent: `${g.white}${elo(g.whiteElo)} – ${g.black}${elo(g.blackElo)}` }),
+      el('span', { className: 'res ' + resultClass(g.result), textContent: g.result }),
+    ]),
+    el('span', { className: 'meta' }, [
+      metaParts.join(' · '),
+      ...(searchMode === 'similar' && item.hit ? [' · ', el('span', { className: 'score', textContent: `${Math.round(item.hit.score * 100)}%` })] : []),
+    ]),
+  ]);
+  b.addEventListener('click', () => openSearchGame(item));
+  return b;
+}
+
+function renderSearchResults() {
+  const want = $('search-result').value;
+  const list = want ? searchResults.filter((it) => it.game.result === want) : searchResults;
+  const name = { '1-0': 'White win', '½-½': 'draw', '0-1': 'Black win' }[want];
+  $('search-filter-note').textContent = want && searchResults.length
+    ? `${plural(list.length, name)} of ${plural(searchResults.length, 'game')}` + (list.length > 300 ? ', showing 300.' : '.')
+    : '';
+  $('search-results').replaceChildren(...list.slice(0, 300).map(searchRow));
+}
+
+async function runSearch() {
+  if (searchRun) searchRun.abort();
+  const ctrl = new AbortController();
+  const run = { abort: () => ctrl.abort(), signal: ctrl.signal };
+  searchRun = run;
+  searchResults = [];
+  searchMasters = null;
+  $('search-results').replaceChildren();
+  $('search-error').textContent = '';
+  $('btn-search-more').hidden = true;
+  const status = (t) => { if (searchRun === run) $('search-status').textContent = t; };
+  const fen = searchPos.fen();
+  try {
+    if (searchSrc === 'top') {
+      if (!topDb) {
+        status('Downloading the game database (first time only)…');
+        topDb = await loadDb((got, total) => status(
+          `Downloading the game database (first time only)… ${Math.round(got / 1e6)} of ${Math.round(total / 1e6)} MB`));
+        topManifest = topDb.manifest;
+      }
+      if (searchRun !== run) return;
+      const thr = +$('search-sim').value;
+      const hits = await searchDb(topDb, searchMode, fen, thr, (done, all) => status(`Searching ${Math.round((100 * done) / all)}%…`));
+      if (searchRun !== run) return;
+      if (searchMode === 'similar') hits.sort((a, b) => b.score - a.score || a.g - b.g);
+      let w = 0; let d = 0; let b = 0;
+      for (const h of hits) { const r = topDb.meta.r[h.g]; if (r === '1') w++; else if (r === '0') b++; else if (r === '=') d++; }
+      searchResults = hits.map((h) => ({ game: { ...gameInfo(topDb, h.g), source: 'top', dbIndex: h.g, sans: null }, rep: null, hit: { ply: h.ply, score: h.score } }));
+      renderSearchResults();
+      const what = { exact: 'reached this exact position', similar: `had a position with at least ${Math.round(thr * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
+      const n = hits.length;
+      status(n
+        ? `${plural(n, 'game')} of ${topDb.games.toLocaleString()} ${what} (White won ${pct(w, n)}, draws ${pct(d, n)}, Black won ${pct(b, n)}).` +
+          (n > 300 ? ` Showing the ${searchMode === 'similar' ? 'closest' : 'highest-rated'} 300.` : '')
+        : `None of the ${topDb.games.toLocaleString()} games ${what}.`);
+    } else if (searchSrc === 'masters') {
+      status('Searching master games…');
+      const d = await mastersQuery(fen, {}, run.signal);
+      if (searchRun !== run) return;
+      searchMasters = { fen, ids: new Set(d.games.map((g) => g.id)), nextYear: new Date().getFullYear(), total: d.total };
+      searchResults = d.games.map((game) => ({ game, rep: null, hit: null }));
+      renderSearchResults();
+      status(d.total
+        ? `${d.total.toLocaleString()} master games reached this position (White won ${pct(d.white, d.total)}, ` +
+          `draws ${pct(d.draws, d.total)}, Black won ${pct(d.black, d.total)}). Showing the top ${searchResults.length}.`
+        : 'No master games reached this position.');
+      $('btn-search-more').hidden = d.total <= searchResults.length;
+    } else {
+      const user = $('search-user').value.trim();
+      if (!user) { $('search-error').textContent = 'Enter a username.'; status(''); return; }
+      const prefs = searchPrefs();
+      prefs[searchSrc] = user;
+      try { localStorage.setItem(KEY_SEARCH, JSON.stringify(prefs)); } catch (e) { /* not important */ }
+      const max = +$('search-max').value;
+      const site = searchSrc === 'lichess' ? 'Lichess' : 'chess.com';
+      const ck = `${searchSrc}:${user.toLowerCase()}:${max}`;
+      let games = gameCache.get(ck);
+      if (!games) {
+        const got = [];
+        status(`Loading ${user}'s games from ${site}…`);
+        const fetcher = searchSrc === 'lichess' ? lichessGames : chessComGames;
+        await fetcher(user, max, (g) => {
+          got.push(g);
+          if (got.length % 25 === 0) status(`Loading ${user}'s games from ${site}… ${got.length}`);
+        }, run.signal);
+        games = got;
+        gameCache.set(ck, games);
+      }
+      if (searchRun !== run) return;
+      const matcher = makeMatcher(searchMode, fen, +$('search-sim').value);
+      const best = searchMode === 'similar';
+      let done = 0;
+      for (const game of games) {
+        if (!game.rep) game.rep = replay(game);
+        const hit = game.rep && findMatch(game.rep, matcher, best);
+        if (hit) searchResults.push({ game, rep: game.rep, hit });
+        if (++done % 200 === 0) {
+          status(`Searching ${done} of ${games.length} games…`);
+          await new Promise((r) => setTimeout(r)); // keep the page responsive
+          if (searchRun !== run) return;
+        }
+      }
+      if (best) searchResults.sort((a, b) => b.hit.score - a.hit.score);
+      renderSearchResults();
+      const what = { exact: 'reached this exact position', similar: `had a position with at least ${Math.round(+$('search-sim').value * 100)}% of the pieces on the same squares`, pawns: 'had the same pawn structure' }[searchMode];
+      status(games.length
+        ? `${plural(searchResults.length, 'game')} of ${user}'s last ${plural(games.length, 'game')} on ${site} ${what}.` +
+          (searchResults.length > 300 ? ' Showing the first 300.' : '')
+        : `No games found for ${user} on ${site}.`);
+    }
+  } catch (e) {
+    if (e.name === 'AbortError' || searchRun !== run) return;
+    status('');
+    $('search-error').textContent = searchSrc === 'top' && location.protocol === 'file:'
+      ? 'Top games cannot be loaded from a file on disk. Use the online site, or run "npm run serve".'
+      : e instanceof TypeError
+        ? 'Could not reach the server. Check your internet connection.'
+        : e.message;
+  } finally {
+    if (searchRun === run) searchRun = null;
+  }
+}
+
+const pct = (n, t) => `${Math.round((100 * n) / t)}%`;
+
+// Masters: the explorer returns at most 15 top games per query, so page back year by year.
+async function moreMasters() {
+  const m = searchMasters;
+  if (!m || searchRun) return;
+  const ctrl = new AbortController();
+  const run = { abort: () => ctrl.abort(), signal: ctrl.signal };
+  searchRun = run;
+  $('btn-search-more').disabled = true;
+  const before = searchResults.length;
+  try {
+    while (searchResults.length < before + 15 && m.nextYear >= 1900 && searchRun === run) {
+      const y = m.nextYear--;
+      $('search-status').textContent = `Looking at master games from ${y}…`;
+      const d = await mastersQuery(m.fen, { since: y, until: y }, run.signal);
+      for (const game of d.games) {
+        if (m.ids.has(game.id)) continue;
+        m.ids.add(game.id);
+        searchResults.push({ game, rep: null, hit: null });
+      }
+    }
+    if (searchRun !== run) return;
+    renderSearchResults();
+    $('search-status').textContent = `${m.total.toLocaleString()} master games reached this position. Showing ${searchResults.length}.`;
+    $('btn-search-more').hidden = m.nextYear < 1900 || searchResults.length >= m.total;
+  } catch (e) {
+    if (e.name !== 'AbortError') $('search-error').textContent = e.message;
+  } finally {
+    $('btn-search-more').disabled = false;
+    if (searchRun === run) searchRun = null;
+  }
+}
+
+async function openSearchGame(item) {
+  let { game } = item;
+  if (!game.sans && game.source === 'top') game.sans = topSans(game.dbIndex);
+  if (!game.sans) {
+    $('search-status').textContent = 'Loading game…';
+    try {
+      game = item.game = await mastersGame(game);
+    } catch (e) {
+      $('search-error').textContent = e instanceof TypeError ? 'Could not reach the server.' : e.message;
+      return;
+    }
+    $('search-status').textContent = '';
+  }
+  if (!item.rep) {
+    item.rep = game.rep || (game.rep = replay(game));
+    if (!item.hit) item.hit = findMatch(item.rep, makeMatcher('exact', searchPos.fen())) || { ply: 0, score: 0 };
+  }
+  const { rep, hit } = item;
+  searchGame = { game, rep, hit, cur: hit.ply };
+  $('search-setup').hidden = true;
+  $('search-game').hidden = false;
+  const elo = (n) => (n ? ` (${n})` : '');
+  $('sg-title').textContent = `${game.white}${elo(game.whiteElo)} – ${game.black}${elo(game.blackElo)}  ${game.result}`;
+  $('sg-sub').textContent = [game.event, game.date].filter(Boolean).join(' · ');
+  $('sg-orig').hidden = !game.url;
+  if (game.url) $('sg-orig').href = game.url;
+  $('sg-orig').textContent = game.source === 'chesscom' ? 'Game on chess.com' : 'Game on Lichess';
+  const box = $('sg-moves');
+  box.replaceChildren();
+  rep.moves.forEach((m, i) => {
+    const label = moveLabel(i, m.san, game.startFen);
+    if (i === 0 || label.indexOf('...') === -1) box.append(el('span', { className: 'num', textContent: label.slice(0, label.indexOf(' ') + 1) }));
+    const span = el('span', { className: 'mv' + (i + 1 === hit.ply ? ' hit' : ''), textContent: m.san });
+    span.dataset.ply = i + 1;
+    span.addEventListener('click', () => gotoSearch(i + 1));
+    box.append(span, ' ');
+  });
+  gotoSearch(hit.ply);
+}
+
+function gotoSearch(n) {
+  const sg = searchGame;
+  if (!sg) return;
+  n = Math.max(0, Math.min(n, sg.rep.moves.length));
+  sg.cur = n;
+  const c = new Chess(sg.game.startFen);
+  for (let i = 0; i < n; i++) c.move(sg.rep.moves[i].san);
+  const last = n > 0 ? sg.rep.moves[n - 1] : null;
+  searchCg.set({
+    fen: c.fen(),
+    orientation: searchOrient,
+    turnColor: c.turn() === 'w' ? 'white' : 'black',
+    lastMove: last ? [last.from, last.to] : undefined,
+    check: c.inCheck(),
+    viewOnly: true,
+  });
+  $('sg-moves').querySelectorAll('.mv').forEach((s) => {
+    const on = +s.dataset.ply === n;
+    s.classList.toggle('cur', on);
+    if (on) s.scrollIntoView({ block: 'nearest' });
+  });
+  $('sg-analysis').href = lichessAnalysisUrl(sg.rep.moves.map((m) => m.san), sg.game.startFen, n, c.fen());
+}
+
+function closeSearchGame() {
+  searchGame = null;
+  $('search-game').hidden = true;
+  $('search-setup').hidden = false;
+  showSearchPos();
+}
+
+// ---------- board editor (Search games) ----------
+let editState = null; // { armed: piece|'erase'|null, turn: 'w'|'b' }
+const PIECES = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
+
+function safeInCheck(c) {
+  try { return c.inCheck(); } catch (e) { return false; }
+}
+
+function openEditor() {
+  if (searchGame) closeSearchGame();
+  editState = { armed: null, turn: searchPos.turn() };
+  $('search-setup').hidden = true;
+  $('search-editor').hidden = false;
+  $('edit-error').textContent = '';
+  setSearchSeg('edit-turn', editState.turn);
+  const pal = $('palette');
+  if (!pal.children.length) {
+    for (const color of ['white', 'black']) {
+      for (const role of PIECES) {
+        const b = el('button', { type: 'button', title: `${color} ${role}` }, [el('piece', { className: `${role} ${color}` })]);
+        b.dataset.color = color;
+        b.dataset.role = role;
+        b.addEventListener('click', () => armPalette(b));
+        pal.append(b);
+      }
+      if (color === 'white') {
+        const er = el('button', { type: 'button', title: 'Remove pieces', className: 'erase', textContent: '×' });
+        er.dataset.role = 'erase';
+        er.addEventListener('click', () => armPalette(er));
+        pal.append(er);
+      } else {
+        const none = el('button', { type: 'button', title: 'Move pieces (no piece picked)', className: 'erase', textContent: '✋' });
+        none.dataset.role = '';
+        none.addEventListener('click', () => armPalette(none));
+        pal.append(none);
+      }
+    }
+  }
+  armPalette(null);
+  searchCg.set({
+    lastMove: undefined,
+    check: false,
+    turnColor: 'white',
+    movable: { free: true, color: 'both', dests: new Map(), showDests: false },
+    draggable: { deleteOnDropOff: true },
+  });
+  searchCg.setAutoShapes([]);
+}
+
+function armPalette(btn) {
+  const role = btn && btn.dataset.role;
+  editState.armed = !role ? null : role === 'erase' ? 'erase' : { role, color: btn.dataset.color };
+  $('palette').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === btn && !!role));
+}
+
+function onEditSelect(key) {
+  const a = editState.armed;
+  if (!a) return;
+  searchCg.setPieces(new Map([[key, a === 'erase' ? undefined : { role: a.role, color: a.color }]]));
+  searchCg.selectSquare(null);
+}
+
+// Castling rights that the piece placement allows (king and rook on their home squares).
+function inferCastling(board) {
+  const at = (sq, p) => board[sq] === p;
+  let c = '';
+  if (at(60, 'K')) { if (at(63, 'R')) c += 'K'; if (at(56, 'R')) c += 'Q'; }
+  if (at(4, 'k')) { if (at(7, 'r')) c += 'k'; if (at(0, 'r')) c += 'q'; }
+  return c || '-';
+}
+
+function finishEditor(apply) {
+  if (apply) {
+    const placement = searchCg.getFen();
+    const board = boardOf(placement);
+    const fen = `${placement} ${editState.turn} ${inferCastling(board)} - 0 1`;
+    let legal = true;
+    let why = '';
+    try { new Chess(fen); } catch (e) { legal = false; why = e.message; }
+    let pos;
+    try { pos = new Chess(fen, { skipValidation: true }); } catch (e) { $('edit-error').textContent = e.message; return; }
+    searchPos = pos;
+    searchStartFen = fen;
+    $('search-fen').value = fen;
+    searchChanged();
+    if (!legal) {
+      $('search-error').textContent = `This position can be searched, but it isn't a legal chess position (${why.replace(/^Invalid FEN: /i, '').replace(/\.$/, '')}), so moves can't be played from it.`;
+    }
+  }
+  editState = null;
+  $('search-editor').hidden = true;
+  $('search-setup').hidden = false;
+  showSearchPos();
+}
+
 // ---------- wiring ----------
 window.addEventListener('DOMContentLoaded', () => {
   $('btn-train').addEventListener('click', () => show('train'));
@@ -771,6 +1289,43 @@ window.addEventListener('DOMContentLoaded', () => {
   $('btn-check-run').addEventListener('click', runCheck);
   document.querySelectorAll('#check-side button').forEach((b) =>
     b.addEventListener('click', () => setCheckSide(b.dataset.color)));
+  $('btn-search').addEventListener('click', () => show('search'));
+  $('btn-search-load').addEventListener('click', loadSearchInput);
+  $('search-fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadSearchInput(); });
+  $('btn-search-undo').addEventListener('click', undoSearchMove);
+  $('btn-search-reset').addEventListener('click', () => { $('search-fen').value = ''; resetSearchPos(); });
+  $('btn-search-flip').addEventListener('click', () => {
+    searchOrient = searchOrient === 'white' ? 'black' : 'white';
+    searchCg.set({ orientation: searchOrient });
+  });
+  document.querySelectorAll('#search-mode button').forEach((b) => b.addEventListener('click', () => {
+    searchMode = b.dataset.v; searchChanged(); updateSearchOpts();
+  }));
+  document.querySelectorAll('#search-src button').forEach((b) => b.addEventListener('click', () => {
+    if (searchSrc !== b.dataset.v) $('search-user').value = searchPrefs()[b.dataset.v] || '';
+    searchSrc = b.dataset.v; searchChanged(); updateSearchOpts();
+  }));
+  $('search-sim').addEventListener('change', searchChanged);
+  $('search-user').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+  $('btn-search-run').addEventListener('click', runSearch);
+  $('btn-search-more').addEventListener('click', moreMasters);
+  $('btn-search-back').addEventListener('click', closeSearchGame);
+  $('btn-search-edit').addEventListener('click', openEditor);
+  $('btn-edit-done').addEventListener('click', () => finishEditor(true));
+  $('btn-edit-cancel').addEventListener('click', () => finishEditor(false));
+  $('btn-edit-start').addEventListener('click', () => searchCg.set({ fen: 'start' }));
+  $('btn-edit-clear').addEventListener('click', () => searchCg.set({ fen: '8/8/8/8/8/8/8/8' }));
+  document.querySelectorAll('#edit-turn button').forEach((b) => b.addEventListener('click', () => {
+    editState.turn = b.dataset.v; setSearchSeg('edit-turn', b.dataset.v);
+  }));
+  $('search-result').addEventListener('change', renderSearchResults);
+  updateSearchOpts();
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.view !== 'search' || !searchGame) return;
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key];
+    if (d) { e.preventDefault(); gotoSearch(searchGame.cur + d); }
+  });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'check' || !checkState) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
@@ -784,7 +1339,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'h') hint();
     if (e.key === 'r') startTraining(line);
   });
-  window.addEventListener('resize', () => { cg && redraw(cg); checkCg && redraw(checkCg); });
+  window.addEventListener('resize', () => { cg && redraw(cg); checkCg && redraw(checkCg); searchCg && redraw(searchCg); });
   show('home');
 });
 
@@ -802,6 +1357,8 @@ window.__trainer = {
   get check() { return checkState; },
   get checkShapes() { return checkCg && checkCg.state.drawable.autoShapes; },
   get checkBoard() { return checkCg; },
+  get search() { return { results: searchResults, game: searchGame, fen: searchPos.fen(), running: !!searchRun }; },
+  get searchBoard() { return searchCg; },
   exportText,
   importText: (t) => { const r = importText(t); renderSetup(); return r; },
 };

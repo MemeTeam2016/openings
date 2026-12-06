@@ -21,6 +21,7 @@
         <button id="btn-train" class="big primary">Train</button>
         <button id="btn-setup" class="big">Set up</button>
         <button id="btn-check" class="big">Game check</button>
+        <button id="btn-search" class="big">Search games</button>
       </div>
     </div>
   </main>
@@ -88,6 +89,116 @@
           <p id="check-count" class="muted check-small"></p>
           <p id="check-moves" class="moves check-moves"></p>
           <div id="check-path" class="check-path"></div>
+          <p class="muted check-small">Click a move to see that position. ← → step through the game.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Search games -->
+  <main id="view-search" class="view search" hidden>
+    <header class="bar">
+      <button class="ghost" data-home>← Back</button>
+      <h2>Search games</h2>
+      <div class="bar-right"></div>
+    </header>
+    <div class="train-layout">
+      <div class="board-shell">
+        <div id="search-board" class="cg-wrap-host"></div>
+      </div>
+      <aside class="panel search-panel">
+        <div id="search-setup" class="search-setup">
+          <p class="muted check-small">Play moves on the board to reach a position, or paste moves or a FEN.</p>
+          <div class="search-input">
+            <input id="search-fen" type="text" spellcheck="false" placeholder="1. d4 d5 2. c4 e6 … or a FEN">
+            <button id="btn-search-load" class="ghost">Load</button>
+          </div>
+          <p id="search-pos-moves" class="moves check-small"></p>
+          <div class="search-tools">
+            <button id="btn-search-undo" class="ghost">Undo</button>
+            <button id="btn-search-reset" class="ghost">Reset</button>
+            <button id="btn-search-flip" class="ghost">Flip</button>
+            <button id="btn-search-edit" class="ghost" title="Place and remove pieces freely">Edit board</button>
+          </div>
+          <div class="search-opt">
+            <span class="muted">Match</span>
+            <div id="search-mode" class="seg" role="group">
+              <button type="button" data-v="exact" class="on">Exact</button>
+              <button type="button" data-v="similar">Similar</button>
+              <button type="button" data-v="pawns">Pawns</button>
+            </div>
+          </div>
+          <div id="search-sim-row" class="search-opt" hidden>
+            <span class="muted">Pieces on the same squares</span>
+            <select id="search-sim">
+              <option value="1">100%</option><option value="0.95">95%</option>
+              <option value="0.9" selected>90%</option><option value="0.85">85%</option>
+              <option value="0.8">80%</option><option value="0.75">75%</option>
+            </select>
+          </div>
+          <div class="search-opt stack">
+            <span class="muted">Games</span>
+            <div id="search-src" class="seg" role="group">
+              <button type="button" data-v="top" class="on" title="Classical games between strong players, downloaded once">Top games</button>
+              <button type="button" data-v="masters" title="Live from the Lichess masters explorer (exact positions only)">Masters</button>
+              <button type="button" data-v="lichess" title="A Lichess player's recent games">Lichess</button>
+              <button type="button" data-v="chesscom" title="A chess.com player's recent games">Chess.com</button>
+            </div>
+          </div>
+          <div id="search-user-row" class="search-input" hidden>
+            <input id="search-user" type="text" spellcheck="false" placeholder="Username">
+            <select id="search-max" title="How many of the player's most recent games to search">
+              <option value="200">200 games</option><option value="500" selected>500 games</option>
+              <option value="1000">1000 games</option><option value="3000">3000 games</option>
+            </select>
+          </div>
+          <div class="search-opt">
+            <span class="muted">Result</span>
+            <select id="search-result">
+              <option value="">Any result</option>
+              <option value="1-0">White won</option>
+              <option value="½-½">Draw</option>
+              <option value="0-1">Black won</option>
+            </select>
+          </div>
+          <p id="search-src-note" class="muted check-small"></p>
+          <button id="btn-search-run" class="primary">Search</button>
+          <p id="search-error" class="check-error"></p>
+          <p id="search-status" class="check-note muted"></p>
+          <p id="search-filter-note" class="muted check-small"></p>
+          <div id="search-results" class="search-results"></div>
+          <button id="btn-search-more" class="ghost" hidden>Load more games</button>
+        </div>
+        <div id="search-editor" class="search-editor" hidden>
+          <h3>Edit board</h3>
+          <p class="muted check-small">Pick a piece, then click squares to place it. Drag pieces to move them, or drag them off the board to remove them.</p>
+          <div id="palette" class="palette cg-wrap"></div>
+          <div class="search-opt">
+            <span class="muted">To move</span>
+            <div id="edit-turn" class="seg" role="group">
+              <button type="button" data-v="w" class="on">White</button>
+              <button type="button" data-v="b">Black</button>
+            </div>
+          </div>
+          <div class="search-tools">
+            <button id="btn-edit-start" class="ghost">Start position</button>
+            <button id="btn-edit-clear" class="ghost">Clear board</button>
+          </div>
+          <p id="edit-error" class="check-error"></p>
+          <div class="sg-links">
+            <button id="btn-edit-done" class="primary">Done</button>
+            <button id="btn-edit-cancel">Cancel</button>
+          </div>
+        </div>
+        <div id="search-game" class="search-game" hidden>
+          <button id="btn-search-back" class="ghost">← Back to results</button>
+          <h3 id="sg-title"></h3>
+          <p id="sg-sub" class="muted check-small"></p>
+          <p id="sg-moves" class="moves check-moves"></p>
+          <div class="sg-links">
+            <a id="sg-analysis" class="btnlink primary" target="_blank" rel="noopener">Open in Lichess analysis</a>
+            <a id="sg-orig" class="btnlink" target="_blank" rel="noopener">Original game</a>
+          </div>
           <p class="muted check-small">Click a move to see that position. ← → step through the game.</p>
         </div>
       </aside>
