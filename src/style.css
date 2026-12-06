@@ -344,6 +344,8 @@ input[type="text"]:focus, select:focus { border-color: var(--accent); }
 .palette button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
 .palette piece { position: static; display: block; width: 85%; height: 85%; background-size: cover; transform: none !important; pointer-events: none; }
 .palette .erase { font-size: 18px; color: var(--muted); }
+.palette .erase svg { width: 58%; height: 58%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.palette .erase.on { color: var(--bad); }
 #search-filter-note:empty { display: none; }
 .search-opt.stack .seg { flex-wrap: wrap; border-radius: 16px; justify-content: flex-start; }
 .local-box { display: flex; flex-direction: column; gap: 8px; }

@@ -1313,7 +1313,8 @@ function openEditor() {
         pal.append(b);
       }
       if (color === 'white') {
-        const er = el('button', { type: 'button', title: 'Remove pieces', className: 'erase', textContent: '×' });
+        const er = el('button', { type: 'button', title: 'Remove pieces', className: 'erase' });
+        er.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg>';
         er.dataset.role = 'erase';
         er.addEventListener('click', () => armPalette(er));
         pal.append(er);
