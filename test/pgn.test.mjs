@@ -206,6 +206,7 @@ t('search: exact, similar and pawn-structure matching', () => {
   assert.equal(movetext(['e4', 'e5', 'Nf3']), '1. e4 e5 2. Nf3');
   assert.equal(movetext(['c6', 'd4'], 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'), '1... c6 2. d4');
   assert.equal(lichessAnalysisUrl(['e4', 'e5'], undefined, 2), 'https://lichess.org/analysis/pgn/1.%20e4%20e5#2');
+  assert.equal(lichessAnalysisUrl(['e4', 'e5'], undefined, 2, undefined, 'black'), 'https://lichess.org/analysis/pgn/1.%20e4%20e5?color=black#2');
   assert.equal(lichessAnalysisUrl(['c6'], 'k7/8/8/8/8/8/8/K7 b - - 0 1', 1, 'k7/8/8/8/8/8/8/K7 w - - 1 2'), 'https://lichess.org/analysis/standard/k7/8/8/8/8/8/8/K7_w_-_-_1_2');
 });
 

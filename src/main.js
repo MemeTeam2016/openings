@@ -1256,7 +1256,7 @@ function gotoSearch(n) {
     s.classList.toggle('cur', on);
     if (on) s.scrollIntoView({ block: 'nearest' });
   });
-  $('sg-analysis').href = lichessAnalysisUrl(sg.rep.moves.map((m) => m.san), sg.game.startFen, n, c.fen());
+  $('sg-analysis').href = lichessAnalysisUrl(sg.rep.moves.map((m) => m.san), sg.game.startFen, n, c.fen(), searchOrient);
 }
 
 function closeSearchGame() {
@@ -1415,6 +1415,29 @@ function finishEditor(apply) {
   showSearchPos();
 }
 
+// Move navigation keys, as on Lichess: ← / → one move, ↑ / Home first, ↓ / End last.
+const NAV_KEYS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1e9, ArrowDown: 1e9, Home: -1e9, End: 1e9 };
+
+/** Step through moves with the mouse wheel over `host`. stepper() gives a (delta) => void, or null to scroll the page. */
+function onBoardWheel(host, stepper) {
+  let acc = 0;
+  let last = 0;
+  host.addEventListener('wheel', (e) => {
+    const step = stepper();
+    if (!step || e.ctrlKey) return;
+    e.preventDefault();
+    const now = e.timeStamp;
+    if (now - last > 300) acc = 0; // a new gesture
+    last = now;
+    const dy = e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+    // one move per notch of a mouse wheel, however far the notch scrolls;
+    // touchpads send many small deltas, so a longer swipe is needed per move
+    if (Math.abs(dy) >= 50) { acc = 0; step(dy > 0 ? 1 : -1); return; }
+    acc += dy;
+    if (Math.abs(acc) >= 100) { step(acc > 0 ? 1 : -1); acc = 0; }
+  }, { passive: false });
+}
+
 // ---------- wiring ----------
 window.addEventListener('DOMContentLoaded', () => {
   $('btn-train').addEventListener('click', () => show('train'));
@@ -1495,18 +1518,25 @@ window.addEventListener('DOMContentLoaded', () => {
       show('home');
     }
   });
+  // Mouse wheel over a board steps through the moves, as on Lichess: down = next, up = back.
+  onBoardWheel($('search-board'), () => {
+    if (editState) return null;
+    if (searchGame) return (d) => gotoSearch(searchGame.cur + d);
+    return searchLine.length ? (d) => jumpSearch(searchPos.history().length + d) : null;
+  });
+  onBoardWheel($('check-board'), () => (checkState ? (d) => gotoCheck(checkState.cur + d) : null));
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'search' || editState) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-    const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key];
-    if (!d) return;
+    const d = NAV_KEYS[e.key];
+    if (!d || (!searchGame && !searchLine.length)) return; // nothing to step through: keep normal scrolling
     e.preventDefault();
     if (searchGame) gotoSearch(searchGame.cur + d); else jumpSearch(searchPos.history().length + d);
   });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'check' || !checkState) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
-    const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key];
+    const d = NAV_KEYS[e.key];
     if (d) { e.preventDefault(); gotoCheck(checkState.cur + d); }
   });
   document.addEventListener('keydown', (e) => {

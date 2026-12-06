@@ -120,10 +120,11 @@ export function movetext(sans, startFen) {
  * Lichess can't load a game that starts from a FEN this way, so such games open
  * at the position after `ply` instead (pass it as fenAtPly).
  */
-export function lichessAnalysisUrl(sans, startFen, ply, fenAtPly) {
+export function lichessAnalysisUrl(sans, startFen, ply, fenAtPly, orientation = 'white') {
+  const color = orientation === 'black' ? '?color=black' : ''; // open the board the same way round
   if (startFen) {
     const fen = fenAtPly || startFen;
-    return `https://lichess.org/analysis/standard/${fen.trim().split(/\s+/).map(encodeURIComponent).join('_').replace(/%2F/g, '/')}`;
+    return `https://lichess.org/analysis/standard/${fen.trim().split(/\s+/).map(encodeURIComponent).join('_').replace(/%2F/g, '/')}${color}`;
   }
-  return `https://lichess.org/analysis/pgn/${encodeURIComponent(movetext(sans))}${ply ? `#${ply}` : ''}`;
+  return `https://lichess.org/analysis/pgn/${encodeURIComponent(movetext(sans))}${color}${ply ? `#${ply}` : ''}`;
 }

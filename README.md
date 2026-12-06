@@ -87,7 +87,7 @@ press **Check game**. It compares the game move by move with all your PGNs for t
 - if the game left your prep and later came back to one of its positions.
 
 The board opens where the game left your prep, with your prep's move(s) as green arrows and
-the move actually played in red. Click any move, or use ← / →, to step through the game.
+the move actually played in red. Click any move, use ← / →, or scroll the mouse wheel over the board to step through the game.
 
 Matching is by **position**, so a transposition (reaching a prep position by a different
 move order) counts as staying in your prep. **Lines followed** lists which of your lines the
@@ -156,7 +156,7 @@ the list to White wins, draws or Black wins.
 
 Click a game to see it on the board at the matching position (highlighted in the move list).
 Step through it with ← / → or by clicking moves. From there you can open it in the
-**Lichess analysis board** at that move, or open the original game page when its link is
+**Lichess analysis board** at that move (facing the same way as your board), or open the original game page when its link is
 known (Top games link to the Lichess broadcast). **← Back to results** (or Backspace) returns to the list.
 
 ## Keyboard shortcuts
@@ -164,8 +164,9 @@ known (Top games link to the Lichess broadcast). **← Back to results** (or Bac
 | Where | Keys |
 |---|---|
 | Train | **H** hint, **R** restart the line, **N** next line (**Enter** on the completion card) |
-| Game check | **←** / **→** step through the game, **Home** / **End** jump to the start / end |
-| Game Search | **←** / **→**, **Home** / **End** step through the loaded moves or the open game; **Enter** in the box loads it |
+| Game check | **←** / **→** step through the game, **↑** / **↓** (or **Home** / **End**) jump to the start / end |
+| Game Search | **←** / **→** step through the loaded moves or the open game, **↑** / **↓** (or **Home** / **End**) jump to the start / end; **Enter** in the box loads it |
+| Mouse wheel | Over the board in Game check and Game Search: scroll **down** for the next move, **up** for the previous one (as on Lichess) |
 | Everywhere | **Backspace** goes back one step: closes a game or the board editor in Game Search, takes back a move on the Search board or in Game check, and returns home from Set up and Train |
 
 Keys are ignored while you are typing in a box.
