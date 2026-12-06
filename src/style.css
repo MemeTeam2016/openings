@@ -232,6 +232,15 @@ textarea:focus { border-color: var(--accent); }
 .check-moves .mv.in { color: var(--text); font-weight: 600; }
 .check-moves .mv.dev { color: var(--bad); font-weight: 600; }
 .check-moves .mv.cur { outline: 1.5px solid var(--accent); }
+.check-moves .mv.tp { text-decoration: underline dotted var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.check-path:empty { display: none; }
+.check-path h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.check-path ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.check-path li { font-size: 13px; line-height: 1.4; padding: 6px 8px; border-radius: 6px; background: var(--bg); cursor: pointer; overflow-wrap: anywhere; }
+.check-path li:hover { outline: 1px solid var(--line); }
+.check-path .kind { color: var(--accent); font-weight: 600; }
+.check-path .name { font-weight: 600; }
+.check-path .range { display: block; color: var(--muted); font-size: 12px; }
 
 /* wrong-move X */
 .wrong-x {

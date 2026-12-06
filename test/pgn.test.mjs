@@ -151,4 +151,27 @@ t('game check: transpositions, FEN starts, partial games', () => {
   assert.equal(r.status, 'you'); assert.equal(r.expected[0].san, 'a8=Q+');
 });
 
+t('game check: line path follows transpositions between lines', () => {
+  const R = parsePgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 *\n\n1. Nf3 Nc6 2. e4 e5 3. Bc4 Bc5 4. c3 *', 'white').lines;
+  R.forEach((l, i) => { l.label = 'L' + (i + 1); });
+  const g = (pgn) => parsePgn(pgn, 'white').lines[0];
+  const p = (r) => r.path.map((s) => `${s.label}:${s.from}-${s.to}:${s.kind}`).join(' ');
+  // one line all the way
+  let r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'), 'white', R);
+  assert.equal(p(r), 'L1:0-6:start');
+  // starts in line 1, transposes into line 2 (reached by another move order)
+  r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3'), 'white', R);
+  assert.equal(r.status, 'complete'); assert.equal(p(r), 'L1:0-4:start L2:4-7:transpose');
+  // and the other way round
+  r = checkGame(g('1. Nf3 Nc6 2. e4 e5 3. Bb5 a6 4. Ba4 Nf6'), 'white', R);
+  assert.equal(r.status, 'prepEnded'); assert.equal(p(r), 'L2:0-4:start L1:4-7:transpose');
+  // a move no line plays from here that still lands in another line's position
+  const J = parsePgn('1. e4 e5 2. Nf3 *\n\n[FEN "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"]\n3. Bb5 a6 *', 'white').lines;
+  J.forEach((l, i) => { l.label = 'J' + (i + 1); });
+  r = checkGame(g('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'), 'white', J);
+  assert.equal(p(r), 'J1:0-3:start J2:3-6:transpose'); assert.equal(r.path[1].byMove, true);
+  // nothing in prep: no path
+  assert.deepEqual(checkGame(g('1. d4 d5'), 'black', []).path, []);
+});
+
 console.log(`\n${n} tests passed`);

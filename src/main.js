@@ -675,10 +675,29 @@ function runCheck() {
   $('check-bar').style.width = `${total ? (100 * res.matched) / total : 0}%`;
   $('check-count').textContent = `${res.matched} of ${plural(total, 'half-move')} in your prep` +
     (res.matched ? `, through ${lbl(res.matched - 1)}` : '');
-  const src = [...new Set(res.sources.map((s) => s.split(' · line ')[0]))];
-  $('check-sources').textContent = src.length && res.matched
-    ? `From: ${src.slice(0, 3).join(', ')}${src.length > 3 ? ` and ${src.length - 3} more` : ''}`
-    : '';
+  // The prep lines the game followed, and where it moved from one line to another.
+  const pathBox = $('check-path');
+  pathBox.replaceChildren();
+  const tps = new Map(); // ply -> segment that starts with a change of line
+  if (res.path.length) {
+    const ol = el('ol');
+    res.path.forEach((s) => {
+      const kind = s.kind === 'start' ? 'Followed' : s.kind === 'branch' ? 'Continued with' : 'Transposed into';
+      const range = s.to - s.from === 1 ? lbl(s.from) : `${lbl(s.from)} – ${lbl(s.to - 1)}`;
+      const how = s.kind === 'transpose'
+        ? (s.byMove ? `${lbl(s.from)} reaches a position from this line` : 'this line gets here by a different move order')
+        : '';
+      const li = el('li', { title: 'Show this position' }, [
+        el('span', { className: 'kind', textContent: kind + ' ' }),
+        el('span', { className: 'name', textContent: s.label }),
+        el('span', { className: 'range', textContent: range + (how ? ` · ${how}` : '') }),
+      ]);
+      li.addEventListener('click', () => gotoCheck(s.from + 1));
+      ol.append(li);
+      if (s.kind !== 'start') tps.set(s.from, s);
+    });
+    pathBox.append(el('h4', { textContent: res.path.length > 1 ? 'Lines followed' : 'Line followed' }), ol);
+  }
 
   const box = $('check-moves');
   box.replaceChildren();
@@ -686,8 +705,10 @@ function runCheck() {
     const label = lbl(i);
     const showNo = i === 0 || label.indexOf('...') === -1;
     if (showNo) box.append(el('span', { className: 'num', textContent: label.slice(0, label.indexOf(' ') + 1) }));
-    const cls = 'mv' + (i < res.matched ? ' in' : '') + (i === res.matched && res.status !== 'prepEnded' ? ' dev' : '');
+    const cls = 'mv' + (i < res.matched ? ' in' : '') + (i === res.matched && res.status !== 'prepEnded' ? ' dev' : '') +
+      (tps.has(i) ? ' tp' : '');
     const span = el('span', { className: cls, textContent: m.san });
+    if (tps.has(i)) span.title = `${tps.get(i).kind === 'branch' ? 'Continues with' : 'Transposes into'} ${tps.get(i).label}`;
     span.dataset.ply = i + 1;
     span.addEventListener('click', () => gotoCheck(i + 1));
     box.append(span, ' ');

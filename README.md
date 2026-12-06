@@ -57,7 +57,9 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   move, or use ← / →, to step through the game. Matching is by position, so transpositions
   count as staying in your prep, a game that starts from a `[FEN]` position is checked from
   there, and if a game leaves your prep and later reaches one of its positions again, that
-  is mentioned too. Only the first game's main line is checked. If a move can't be read
+  is mentioned too. Under the result, **Lines followed** lists which of your lines the game
+  followed and where it transposed from one line into another (also marked with a dotted
+  underline in the move list); click one to jump there. Only the first game's main line is checked. If a move can't be read
   (an illegal move or a null move `--`), the moves before it are still checked.
 
 ## Develop / rebuild
