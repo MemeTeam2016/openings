@@ -65,7 +65,8 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
 - **Game Search**: set up a position by playing moves on the board, pasting moves or a
   FEN, or with **Edit board** (place and remove pieces freely, or hold the mouse button and drag to place or remove a
   piece on every square you pass over; pick the side to move; castling
-  rights follow from where the kings and rooks stand). Then choose how to match it and which games to search:
+  rights follow from where the kings and rooks stand). After loading a game, click any of
+  its moves (or use ← / →) to search from that position. Then choose how to match it and which games to search:
   - **Exact**: the same pieces on the same squares, with the same side to move.
   - **Partial**: only the pieces you placed (e.g. five pieces set up with **Edit board**) on
     their squares; the rest of the board and the side to move can be anything.

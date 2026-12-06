@@ -755,6 +755,7 @@ function gotoCheck(n) {
 let searchCg = null;
 let searchPos = new Chess(); // the position to search for
 let searchStartFen = null; // when the position came from a FEN
+let searchLine = []; // moves loaded or played from the start; the position can be at any of them
 let searchMode = 'exact';
 let searchSrc = 'top';
 let searchOrient = 'white';
@@ -808,13 +809,40 @@ function showSearchPos() {
     draggable: { deleteOnDropOff: false },
   });
   searchCg.setAutoShapes([]);
-  $('search-pos-moves').textContent = hist.length ? formatMoves(hist.map((m) => m.san), searchStartFen || undefined) : '';
+  // every move of the line is clickable; the ones after the current position are dimmed
+  const box = $('search-pos-moves');
+  box.replaceChildren();
+  searchLine.forEach((san, i) => {
+    const label = moveLabel(i, san, searchStartFen || undefined);
+    if (i === 0 || label.indexOf('...') === -1) box.append(el('span', { className: 'num', textContent: label.slice(0, label.indexOf(' ') + 1) }));
+    const span = el('span', { className: 'mv' + (i + 1 === hist.length ? ' cur' : i >= hist.length ? ' ahead' : ''), textContent: san });
+    span.title = 'Go to this position';
+    span.addEventListener('click', () => jumpSearch(i + 1));
+    box.append(span, ' ');
+  });
+}
+
+/** Put the position after n moves of the line on the board. */
+function jumpSearch(n) {
+  n = Math.max(0, Math.min(searchLine.length, n));
+  let h = searchPos.history().length;
+  if (n === h) return;
+  while (h > n) { searchPos.undo(); h--; }
+  while (h < n) {
+    try { searchPos.move(searchLine[h]); } catch (e) { searchLine = searchLine.slice(0, h); break; }
+    h++;
+  }
+  showSearchPos();
+  searchChanged();
 }
 
 function onSearchMove(from, to) {
   let mv = null;
   try { mv = searchPos.move({ from, to, promotion: 'q' }); } catch (e) { mv = null; }
   if (!mv) { showSearchPos(); return; }
+  const h = searchPos.history();
+  // a different move from the line's next one starts a new line from here
+  if (searchLine[h.length - 1] !== mv.san) searchLine = h;
   showSearchPos();
   searchChanged();
 }
@@ -839,6 +867,7 @@ function loadSearchInput() {
     let fen = text.split(/\s+/).length >= 4 ? text : `${text.split(/\s+/)[0]} ${text.split(/\s+/)[1] || 'w'} - - 0 1`;
     try { searchPos = new Chess(fen); } catch (e) { $('search-error').textContent = 'That FEN is not a legal position.'; return; }
     searchStartFen = searchPos.fen();
+    searchLine = [];
   } else {
     const { lines, errors } = parsePgn(text, 'white', { partial: true });
     const l = lines[0];
@@ -846,6 +875,7 @@ function loadSearchInput() {
     searchPos = new Chess(l.startFen);
     searchStartFen = l.startFen || null;
     for (const m of l.moves) searchPos.move(m.san);
+    searchLine = searchPos.history();
     const bad = l.truncated && /illegal move "(.*)" at ply (\d+)$/.exec(errors[0] || '');
     if (bad) $('search-error').textContent = `Move ${moveLabel(+bad[2] - 1, bad[1], l.startFen)} isn't legal there, so the position is from just before it.`;
   }
@@ -855,16 +885,14 @@ function loadSearchInput() {
 function resetSearchPos() {
   searchPos = new Chess();
   searchStartFen = null;
+  searchLine = [];
   showSearchPos();
   searchChanged();
 }
 
 function undoSearchMove() {
-  if (!searchPos.history().length) return;
-  // chess.js loaded from a FEN can still undo the moves played after it
-  searchPos.undo();
-  showSearchPos();
-  searchChanged();
+  // the line stays, so the moves undone can be clicked again
+  jumpSearch(searchPos.history().length - 1);
 }
 
 function setSearchSeg(id, v) {
@@ -1374,6 +1402,7 @@ function finishEditor(apply) {
     try { pos = new Chess(fen, { skipValidation: true }); } catch (e) { $('edit-error').textContent = e.message; return; }
     searchPos = pos;
     searchStartFen = fen;
+    searchLine = [];
     $('search-fen').value = fen;
     searchChanged();
     if (!legal && searchMode !== 'partial') {
@@ -1467,10 +1496,12 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (document.body.dataset.view !== 'search' || !searchGame) return;
+    if (document.body.dataset.view !== 'search' || editState) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
     const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key];
-    if (d) { e.preventDefault(); gotoSearch(searchGame.cur + d); }
+    if (!d) return;
+    e.preventDefault();
+    if (searchGame) gotoSearch(searchGame.cur + d); else jumpSearch(searchPos.history().length + d);
   });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'check' || !checkState) return;

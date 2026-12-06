@@ -310,6 +310,7 @@ input[type="text"]:focus, select:focus { border-color: var(--accent); }
 .search-input input { flex: 1; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
 #search-pos-moves { min-height: 0; }
 #search-pos-moves:empty { display: none; }
+.check-moves .mv.ahead { opacity: 0.5; }
 .search-tools { display: flex; gap: 2px; margin-left: -10px; }
 .search-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
 .search-opt .seg button { padding: 3px 10px; }
