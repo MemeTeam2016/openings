@@ -1,7 +1,7 @@
 # Opening Trainer
 
 A small, local-only chess opening trainer. Paste your repertoire as PGN, then drill
-random lines on a Lichess-style board. Works offline (no server, no CDN, no account), except **Search games**, which fetches games
+random lines on a Lichess-style board. Works offline (no server, no CDN, no account), except **Game Search**, which fetches games
 from Lichess and chess.com.
 
 ## Start it
@@ -62,7 +62,7 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   followed and where it transposed from one line into another (also marked with a dotted
   underline in the move list); click one to jump there. Only the first game's main line is checked. If a move can't be read
   (an illegal move or a null move `--`), the moves before it are still checked.
-- **Search games**: set up a position by playing moves on the board, pasting moves or a
+- **Game Search**: set up a position by playing moves on the board, pasting moves or a
   FEN, or with **Edit board** (place and remove pieces freely, pick the side to move; castling
   rights follow from where the kings and rooks stand). Then choose how to match it and which games to search:
   - **Exact**: the same pieces on the same squares, with the same side to move.
@@ -92,7 +92,7 @@ and keep a copy of your PGNs somewhere safe if they matter to you.
   open it in the Lichess analysis board at that move (a game that starts from a FEN opens at
   that position instead), or on the site it was played on.
 
-**Backspace** goes back one step: out of a game or the board editor in Search games, takes
+**Backspace** goes back one step: out of a game or the board editor in Game Search, takes
 back a move on the Search board or in Game check, and returns to the home screen from
 Set up and Train (it is ignored while you are typing in a box).
 
@@ -131,7 +131,7 @@ Layout:
 | `src/main.js` | UI and training logic |
 | `src/pgn.js` | PGN parser: games, then variations, then validated lines |
 | `src/gameCheck.js` | Compares a played game with your prep (Game check) |
-| `src/search.js` | Position matching for Search games (exact, similar, pawns) |
+| `src/search.js` | Position matching for Game Search (exact, similar, pawns) |
 | `src/db.js` | Loads and searches the Top games database |
 | `src/fastpgn.js`, `src/localdb.js`, `src/localdbWorker.js` | My database: fast PGN reader, conversion in Web Workers, browser storage |
 | `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |

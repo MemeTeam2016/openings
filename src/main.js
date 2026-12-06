@@ -1287,7 +1287,7 @@ function closeSearchGame() {
   showSearchPos();
 }
 
-// ---------- board editor (Search games) ----------
+// ---------- board editor (Game Search) ----------
 let editState = null; // { armed: piece|'erase'|null, turn: 'w'|'b' }
 const PIECES = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
 
