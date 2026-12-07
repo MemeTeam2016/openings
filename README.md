@@ -15,6 +15,7 @@ database once and to ask the Lichess masters explorer.
 - [Train](#train)
 - [Game check](#game-check)
 - [Game Search](#game-search)
+- [Sound](#sound)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Your data and privacy](#your-data-and-privacy)
 - [Develop / rebuild](#develop--rebuild)
@@ -159,6 +160,13 @@ Step through it with ← / → or by clicking moves. From there you can open it 
 **Lichess analysis board** at that move (facing the same way as your board), or open the original game page when its link is
 known (Top games link to the Lichess broadcast). **← Back to results** (or Backspace) returns to the list.
 
+## Sound
+
+Moves make a short thunk in Train, Game check and Game Search, including when you step
+through a game, and captures make a heavier slam. The **🔊 Sound on / 🔇 Sound off** button on
+the home screen mutes them, and the choice is remembered. The sounds are made by the browser
+on the fly (no sound files).
+
 ## Keyboard shortcuts
 
 | Where | Keys |
@@ -222,6 +230,7 @@ Layout:
 | `src/fastpgn.js`, `src/localdb.js`, `src/localdbWorker.js` | My database: fast PGN reader, conversion in Web Workers, browser storage |
 | `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |
 | `src/sources.js` | Fetches games from the Lichess masters explorer |
+| `src/sound.js` | Move sounds, synthesized with the Web Audio API |
 | `src/examples.js` | Sample openings |
 | `src/style.css` | Styles (imports the chessground board and piece CSS) |
 | `build.mjs`, `serve.mjs` | Build script and optional local server |

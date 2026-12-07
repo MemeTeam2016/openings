@@ -6,6 +6,7 @@ import { formatExport, parseExport } from './exportFormat.js';
 import { checkGame } from './gameCheck.js';
 import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf } from './search.js';
 import { mastersQuery, mastersGame } from './sources.js';
+import { isMuted, setMuted, play, playMove, unlockOnFirstGesture, renderSound } from './sound.js';
 import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
 import { convertFiles, saveLocalDb, loadLocalDb, deleteLocalDb, appendDb } from './localdb.js';
 
@@ -479,6 +480,7 @@ function advance() {
     ply++;
     busy = false;
     syncBoard([m.from, m.to]);
+    playMove(m.san);
     advance();
   }, ply === 0 ? 450 : 350);
 }
@@ -499,6 +501,7 @@ function onUserMove(orig, dest) {
   const ok = expected.from === orig && (expected.to === dest || dest === rookSq);
   if (ok) {
     chess.move(expected.san); // includes the correct promotion piece
+    playMove(expected.san);
     ply++;
     cg.setAutoShapes([]);
     syncBoard([orig, dest]);
@@ -728,6 +731,7 @@ function gotoCheck(n) {
   if (!checkState) return;
   const { game, res, fens } = checkState;
   n = Math.max(0, Math.min(n, game.moves.length));
+  if (n !== checkState.cur && n > 0) playMove(game.moves[n - 1].san);
   checkState.cur = n;
   const last = n > 0 ? game.moves[n - 1] : null;
   const fen = fens[n];
@@ -832,6 +836,7 @@ function jumpSearch(n) {
     try { searchPos.move(searchLine[h]); } catch (e) { searchLine = searchLine.slice(0, h); break; }
     h++;
   }
+  if (h > 0) playMove(searchLine[h - 1]);
   showSearchPos();
   searchChanged();
 }
@@ -843,6 +848,7 @@ function onSearchMove(from, to) {
   const h = searchPos.history();
   // a different move from the line's next one starts a new line from here
   if (searchLine[h.length - 1] !== mv.san) searchLine = h;
+  playMove(mv.san);
   showSearchPos();
   searchChanged();
 }
@@ -1239,6 +1245,7 @@ function gotoSearch(n) {
   const sg = searchGame;
   if (!sg) return;
   n = Math.max(0, Math.min(n, sg.rep.moves.length));
+  if (n !== sg.cur && n > 0) playMove(sg.rep.moves[n - 1].san);
   sg.cur = n;
   const c = new Chess(sg.game.startFen);
   for (let i = 0; i < n; i++) c.move(sg.rep.moves[i].san);
@@ -1438,8 +1445,23 @@ function onBoardWheel(host, stepper) {
   }, { passive: false });
 }
 
+// ---------- sound ----------
+function setupSound() {
+  unlockOnFirstGesture();
+  const btn = $('sound-toggle');
+  const show = () => {
+    const m = isMuted();
+    btn.textContent = m ? '🔇 Sound off' : '🔊 Sound on';
+    btn.setAttribute('aria-pressed', String(m));
+    btn.title = m ? 'Turn move sounds on' : 'Mute move sounds';
+  };
+  show();
+  btn.addEventListener('click', () => { setMuted(!isMuted()); show(); play('move'); });
+}
+
 // ---------- wiring ----------
 window.addEventListener('DOMContentLoaded', () => {
+  setupSound();
   $('btn-train').addEventListener('click', () => show('train'));
   $('btn-setup').addEventListener('click', () => show('setup'));
   document.querySelectorAll('[data-home]').forEach((b) =>
@@ -1552,6 +1574,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // small hook for automated testing
 window.__trainer = {
+  sound: { renderSound, isMuted },
   get line() { return line; },
   get ply() { return ply; },
   get fen() { return chess && chess.fen(); },
