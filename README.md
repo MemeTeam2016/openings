@@ -163,8 +163,8 @@ known (Top games link to the Lichess broadcast). **← Back to results** (or Bac
 ## Sound
 
 Moves make a short thunk in Train, Game check and Game Search, including when you step
-through a game, and captures make a heavier slam. The **🔊 Sound on / 🔇 Sound off** button on
-the home screen mutes them, and the choice is remembered. The sounds are made by the browser
+through a game, captures make a heavier slam, and a wrong move in training gets a short soft buzz. The small grey speaker icon in the top right
+corner of Train, Game check and Game Search mutes them, and the choice is remembered. The sounds are made by the browser
 on the fly (no sound files).
 
 ## Keyboard shortcuts

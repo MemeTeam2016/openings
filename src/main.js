@@ -135,6 +135,11 @@ const views = ['home', 'setup', 'train', 'check', 'search'];
 function show(view) {
   for (const v of views) $(`view-${v}`).hidden = v !== view;
   document.body.dataset.view = view;
+  // the speaker icon lives in the header of the screens with moves
+  const bar = ['train', 'check', 'search'].includes(view) && document.querySelector(`#view-${view} .bar-right`);
+  const mute = $('sound-toggle');
+  mute.hidden = !bar;
+  if (bar && mute.parentElement !== bar) bar.append(mute);
   if (view === 'home') renderHome();
   if (view === 'setup') renderSetup();
   if (view === 'train') startTraining();
@@ -511,6 +516,7 @@ function onUserMove(orig, dest) {
   // wrong move
   mistakes++;
   busy = true;
+  play('wrong');
   showX(dest);
   renderProgress();
   later(() => {
@@ -1451,9 +1457,9 @@ function setupSound() {
   const btn = $('sound-toggle');
   const show = () => {
     const m = isMuted();
-    btn.textContent = m ? '🔇 Sound off' : '🔊 Sound on';
     btn.setAttribute('aria-pressed', String(m));
-    btn.title = m ? 'Turn move sounds on' : 'Mute move sounds';
+    btn.title = m ? 'Sound is off: click to turn move sounds on' : 'Mute move sounds';
+    btn.setAttribute('aria-label', m ? 'Turn move sounds on' : 'Mute move sounds');
   };
   show();
   btn.addEventListener('click', () => { setMuted(!isMuted()); show(); play('move'); });

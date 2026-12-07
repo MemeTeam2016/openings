@@ -1,5 +1,5 @@
 // Move sounds, made on the fly with the Web Audio API (no sound files to download or license):
-// a snappy thunk for a move and a heavier slam for a capture. Mute is kept in localStorage.
+// a snappy thunk for a move, a heavier slam for a capture and a soft buzz for a wrong move in training. Mute is kept in localStorage.
 
 const KEY = 'openingTrainer.muted';
 
@@ -67,6 +67,24 @@ function body(c, out, t, { freq, to, gain, dur }) {
   o.stop(t + dur + 0.02);
 }
 
+/** A buzzy tone, softened by a low-pass filter. */
+function buzz(c, out, t, { freq, cutoff, gain, dur }) {
+  const o = c.createOscillator();
+  o.type = 'sawtooth';
+  o.frequency.value = freq;
+  const f = c.createBiquadFilter();
+  f.type = 'lowpass';
+  f.frequency.value = cutoff;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  g.connect(out);
+  o.connect(f).connect(g);
+  o.start(t);
+  o.stop(t + dur + 0.02);
+}
+
 const SOUNDS = {
   // snappy thunk: a light tap on top, a thud underneath
   move: (c, o, t) => {
@@ -80,6 +98,11 @@ const SOUNDS = {
     body(c, o, t, { freq: 150, to: 45, gain: 1.0, dur: 0.16 });
     burst(c, o, t, { freq: 300, gain: 1.4, dur: 0.12 });
   },
+  // wrong move in training: the piece lands, then a short soft buzz
+  wrong: (c, o, t) => {
+    SOUNDS.move(c, o, t);
+    buzz(c, o, t + 0.08, { freq: 110, cutoff: 600, gain: 0.3, dur: 0.18 });
+  },
 };
 
 /** Render a sound into any audio context (used by play() and by tests). */
@@ -90,13 +113,13 @@ export function renderSound(c, out, kind, t = c.currentTime) {
 }
 
 let lastAt = 0;
-/** Play 'move' or 'capture'. */
+/** Play 'move', 'capture' or 'wrong'. */
 export function play(kind) {
   if (muted) return;
   const c = audio();
   if (!c) return;
   const now = performance.now();
-  if (now - lastAt < 35) return; // very fast scrolling: don't pile sounds on top of each other
+  if (now - lastAt < 35 && kind !== 'wrong') return; // very fast scrolling: don't pile sounds on top of each other
   lastAt = now;
   const g = c.createGain();
   g.gain.value = 0.7; // keeps the loudest sound (a capture) from clipping
