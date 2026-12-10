@@ -45,6 +45,10 @@
     </header>
     <div class="setup-inner">
       <p class="muted hint-text">Tick a PGN to include it in training, and choose the side you play. Every mainline and variation becomes its own line. Changes save automatically.</p>
+      <div id="select-row" class="select-row" hidden>
+        <button id="btn-select-all" class="ghost small" type="button">Select all</button>
+        <button id="btn-select-none" class="ghost small" type="button">Deselect all</button>
+      </div>
       <div id="entries" class="entries"></div>
       <p id="entries-empty" class="muted empty" hidden>No PGNs yet.</p>
       <p id="entries-total" class="entries-total" hidden></p>

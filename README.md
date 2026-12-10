@@ -44,6 +44,8 @@ Your repertoire is a list of named PGNs. Each one has:
 - a **White / Black** toggle for the side you play;
 - **×** to delete it.
 
+**Select all** and **Deselect all** above the list tick or untick every PGN at once.
+
 **+ Add PGN** adds a new one, and **Add examples** adds the sample openings again (you get
 four on first launch). Changes save automatically.
 

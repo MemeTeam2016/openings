@@ -180,6 +180,9 @@ function renderTotal() {
   }
   const box = $('entries-total');
   box.hidden = entries.length === 0;
+  $('select-row').hidden = entries.length === 0;
+  $('btn-select-all').disabled = entries.every((e) => e.enabled);
+  $('btn-select-none').disabled = !entries.some((e) => e.enabled);
   box.textContent = active === total
     ? `${plural(total, 'line')} in total`
     : `${plural(total, 'line')} in total · ${active} active`;
@@ -246,6 +249,18 @@ function renderEntry(entry) {
     el('div', { className: 'entry-body' }, [text, summary]),
   );
   return card;
+}
+
+// Tick or untick every PGN at once.
+function setAllEnabled(on) {
+  for (const e of entries) e.enabled = on;
+  for (const card of $('entries').children) {
+    card.classList.toggle('off', !on);
+    const c = card.querySelector('.entry-check');
+    if (c) c.checked = on;
+  }
+  renderTotal();
+  scheduleSave();
 }
 
 function renderEmpty() {
@@ -1494,6 +1509,8 @@ window.addEventListener('DOMContentLoaded', () => {
   $('btn-add').addEventListener('click', addEntry);
   $('btn-export').addEventListener('click', downloadExport);
   $('btn-import').addEventListener('click', pickImportFile);
+  $('btn-select-all').addEventListener('click', () => setAllEnabled(true));
+  $('btn-select-none').addEventListener('click', () => setAllEnabled(false));
   $('btn-history').addEventListener('click', openHistory);
   $('history-close').addEventListener('click', () => $('history').close());
   $('history').addEventListener('click', (e) => { if (e.target === $('history')) $('history').close(); });

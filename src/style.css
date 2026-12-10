@@ -98,6 +98,10 @@ button.big { font-size: 17px; padding: 14px 40px; min-width: 170px; }
 /* ---------- setup ---------- */
 .setup-inner { max-width: 760px; margin: 0 auto; padding: 20px 24px 48px; }
 .hint-text { margin: 0 0 20px; }
+.select-row[hidden] { display: none; }
+.select-row { display: flex; gap: 8px; justify-content: flex-end; margin: -8px 0 10px; }
+.select-row button { padding: 4px 10px; font-size: 13px; }
+.select-row button:disabled { opacity: .45; cursor: default; }
 .entries { display: flex; flex-direction: column; gap: 14px; }
 .entry {
   background: var(--surface); border: 1px solid var(--line);
