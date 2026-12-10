@@ -298,25 +298,40 @@ function renderSetup() {
 
 const exportText = () => formatExport(entries);
 
-// Import adds the file's PGNs to the list, skipping any that are already there
-// (same name, side and moves).
-const sameKey = (e) => [(e.name || '').trim(), e.color, (e.pgn || '').replace(/\s+/g, ' ').trim()].join('|');
+// Import matches PGNs by name (case and extra spaces ignored). A PGN whose name
+// is already in the list overwrites that entry in place (keeping its spot);
+// extra copies of that name left by older imports are removed. New names are
+// added at the end. A backup is made first.
+const nameKey = (e) => ((e.name || '').trim() || 'Untitled').replace(/\s+/g, ' ').toLowerCase();
+const samePgn = (a, b) => (a || '').replace(/\s+/g, ' ').trim() === (b || '').replace(/\s+/g, ' ').trim();
 
 function importText(text) {
   const incoming = parseExport(text);
-  if (!incoming.length) return { added: 0, skipped: 0, found: 0 };
-  const existing = new Set(entries.map(sameKey));
-  let added = 0;
-  let skipped = 0;
-  for (const e of incoming) {
-    const key = sameKey(e);
-    if (existing.has(key)) { skipped++; continue; }
-    existing.add(key);
-    entries.push({ id: newId(), ...e });
+  if (!incoming.length) return { added: 0, updated: 0, skipped: 0, removed: 0, found: 0 };
+  // Last PGN with a given name in the file wins.
+  const byName = new Map();
+  for (const e of incoming) byName.set(nameKey(e), e);
+  let added = 0, updated = 0, skipped = 0, removed = 0;
+  const seen = new Set();
+  const next = [];
+  for (const cur of entries) {
+    const key = nameKey(cur);
+    const inc = byName.get(key);
+    if (!inc) { next.push(cur); continue; }
+    if (seen.has(key)) { removed++; continue; } // duplicate of a name being overwritten
+    seen.add(key);
+    if (cur.name === inc.name && cur.color === inc.color && cur.enabled === inc.enabled && samePgn(cur.pgn, inc.pgn)) skipped++;
+    else updated++;
+    next.push({ ...cur, name: inc.name, color: inc.color, enabled: inc.enabled, pgn: inc.pgn });
+  }
+  for (const [key, inc] of byName) {
+    if (seen.has(key)) continue;
+    next.push({ id: newId(), ...inc });
     added++;
   }
+  entries = next;
   persist(true);
-  return { added, skipped, found: incoming.length };
+  return { added, updated, skipped, removed, found: incoming.length };
 }
 
 function pickImportFile() {
@@ -324,14 +339,18 @@ function pickImportFile() {
   input.addEventListener('change', async () => {
     const file = input.files && input.files[0];
     if (!file) return;
-    const { added, skipped, found } = importText(await file.text());
+    const { added, updated, skipped, removed, found } = importText(await file.text());
     renderSetup();
     if (!found) {
       $('save-status').textContent = `No PGNs found in ${file.name}`;
       return;
     }
-    $('save-status').textContent = `Imported ${plural(added, 'PGN')}` +
-      (skipped ? ` (${skipped} already here)` : '');
+    const parts = [];
+    if (added) parts.push(`${added} added`);
+    if (updated) parts.push(`${updated} overwritten`);
+    if (skipped) parts.push(`${skipped} unchanged`);
+    if (removed) parts.push(`${plural(removed, 'duplicate')} removed`);
+    $('save-status').textContent = `Imported: ${parts.join(', ')}`;
     if (added) $('entries').lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
   input.click();

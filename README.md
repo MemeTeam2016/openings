@@ -56,8 +56,10 @@ under each PGN updates as you type, and lines with illegal moves are listed in r
 **Backups and moving between computers:**
 
 - **Export** downloads a `.txt` file with every PGN's name, side, ticked state and moves.
-- **Import** reads that file back and adds its PGNs, skipping ones you already have (same
-  name, side and moves).
+- **Import** reads that file back. A PGN whose name you already have (capitals and extra
+  spaces ignored) overwrites that entry in place: its side, ticked state and moves are
+  replaced, and any extra copies with that name are removed. New names are added at the end.
+  A backup is taken first, so **History** can undo an import.
 - **History** lists automatic backups of your list, taken before every delete, import,
   restore or "Add examples", and every few minutes while you edit (the last 30 are kept).
   Any of them can be restored.
