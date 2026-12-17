@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT) || 5174;
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-const allowed = new Set(['/index.html', '/dist/app.js', '/dist/app.css', '/dist/localdb-worker.js']);
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm' };
+const allowed = new Set(['/index.html', '/dist/app.js', '/dist/app.css', '/dist/localdb-worker.js', '/vendor/stockfish/stockfish-19-lite-single.js', '/vendor/stockfish/stockfish-19-lite-single.wasm']);
 const dbFile = /^\/db\/(manifest\.json|meta\.json\.gz|games-\d+\.bin\.gz)$/; // the Top games database
 
 createServer(async (req, res) => {
@@ -18,7 +18,7 @@ createServer(async (req, res) => {
   try {
     const body = await readFile(join(root, normalize(path)));
     // .gz files are sent as they are (no Content-Encoding): the app unpacks them itself, like on GitHub Pages
-    const type = path.endsWith('.gz') ? 'application/gzip' : (types[extname(path)] || 'application/octet-stream') + '; charset=utf-8';
+    const type = path.endsWith('.gz') ? 'application/gzip' : (types[extname(path)] || 'application/octet-stream') + (path.endsWith('.wasm') ? '' : '; charset=utf-8');
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(body);
   } catch {

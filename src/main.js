@@ -4,8 +4,10 @@ import { parsePgn, formatMoves } from './pgn.js';
 import { EXAMPLES } from './examples.js';
 import { formatExport, parseExport } from './exportFormat.js';
 import { checkGame } from './gameCheck.js';
-import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf } from './search.js';
+import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf, movetext } from './search.js';
 import { mastersQuery, mastersGame } from './sources.js';
+import { makeExplorer, makeCloudEval, makeEvaluator, findLines, treeToPgn, countLeaves, evalText } from './lines.js';
+import { analyse, stop as engineStop, supported as engineSupported } from './engine.js';
 import { isMuted, setMuted, play, playMove, unlockOnFirstGesture, renderSound } from './sound.js';
 import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
 import { convertFiles, saveLocalDb, loadLocalDb, deleteLocalDb, appendDb } from './localdb.js';
@@ -131,12 +133,12 @@ function allLines() {
 
 // ---------- view switching ----------
 const $ = (id) => document.getElementById(id);
-const views = ['home', 'setup', 'train', 'check', 'search'];
+const views = ['home', 'setup', 'train', 'check', 'search', 'finder'];
 function show(view) {
   for (const v of views) $(`view-${v}`).hidden = v !== view;
   document.body.dataset.view = view;
   // the speaker icon lives in the header of the screens with moves
-  const bar = ['train', 'check', 'search'].includes(view) && document.querySelector(`#view-${view} .bar-right`);
+  const bar = ['train', 'check', 'search', 'finder'].includes(view) && document.querySelector(`#view-${view} .bar-right`);
   const mute = $('sound-toggle');
   mute.hidden = !bar;
   if (bar && mute.parentElement !== bar) bar.append(mute);
@@ -145,6 +147,7 @@ function show(view) {
   if (view === 'train') startTraining();
   if (view === 'check') openCheck();
   if (view === 'search') openSearch();
+  if (view === 'finder') openFinder();
 }
 
 // ---------- home ----------
@@ -904,27 +907,41 @@ function searchChanged() {
   $('btn-search-more').hidden = true;
 }
 
+/**
+ * Read a FEN or a list of moves (PGN). Returns { pos, startFen, line } or { error },
+ * plus `warn` when an illegal move cut the moves short.
+ */
+function parsePositionText(text) {
+  // A FEN has 8 ranks separated by '/'.
+  if (/^[1-8pnbrqkPNBRQK]+(\/[1-8pnbrqkPNBRQK]+){7}(\s|$)/.test(text)) {
+    const f = text.split(/\s+/);
+    const fen = f.length >= 4 ? text : `${f[0]} ${f[1] || 'w'} - - 0 1`;
+    let pos;
+    try { pos = new Chess(fen); } catch (e) { return { error: 'That FEN is not a legal position.' }; }
+    return { pos, startFen: pos.fen(), line: [] };
+  }
+  const { lines, errors } = parsePgn(text, 'white', { partial: true });
+  const l = lines[0];
+  if (!l) return { error: "That isn't a list of moves or a FEN." };
+  const pos = new Chess(l.startFen);
+  for (const m of l.moves) pos.move(m.san);
+  const bad = l.truncated && /illegal move "(.*)" at ply (\d+)$/.exec(errors[0] || '');
+  return {
+    pos, startFen: l.startFen || null, line: pos.history(),
+    warn: bad ? `Move ${moveLabel(+bad[2] - 1, bad[1], l.startFen)} isn't legal there, so the position is from just before it.` : '',
+  };
+}
+
 function loadSearchInput() {
   const text = $('search-fen').value.trim();
   if (!text) { resetSearchPos(); return; }
   searchChanged(); // also clears the old error
-  // A FEN has 8 ranks separated by '/'.
-  if (/^[1-8pnbrqkPNBRQK]+(\/[1-8pnbrqkPNBRQK]+){7}(\s|$)/.test(text)) {
-    let fen = text.split(/\s+/).length >= 4 ? text : `${text.split(/\s+/)[0]} ${text.split(/\s+/)[1] || 'w'} - - 0 1`;
-    try { searchPos = new Chess(fen); } catch (e) { $('search-error').textContent = 'That FEN is not a legal position.'; return; }
-    searchStartFen = searchPos.fen();
-    searchLine = [];
-  } else {
-    const { lines, errors } = parsePgn(text, 'white', { partial: true });
-    const l = lines[0];
-    if (!l) { $('search-error').textContent = "That isn't a list of moves or a FEN."; return; }
-    searchPos = new Chess(l.startFen);
-    searchStartFen = l.startFen || null;
-    for (const m of l.moves) searchPos.move(m.san);
-    searchLine = searchPos.history();
-    const bad = l.truncated && /illegal move "(.*)" at ply (\d+)$/.exec(errors[0] || '');
-    if (bad) $('search-error').textContent = `Move ${moveLabel(+bad[2] - 1, bad[1], l.startFen)} isn't legal there, so the position is from just before it.`;
-  }
+  const r = parsePositionText(text);
+  if (r.error) { $('search-error').textContent = r.error; return; }
+  searchPos = r.pos;
+  searchStartFen = r.startFen;
+  searchLine = r.line;
+  if (r.warn) $('search-error').textContent = r.warn;
   showSearchPos();
 }
 
@@ -1485,6 +1502,404 @@ function onBoardWheel(host, stepper) {
   }, { passive: false });
 }
 
+// ---------- Lines Finder ----------
+// Lichess login (OAuth with PKCE: no app registration or secret needed). The token is
+// kept in this browser only and is sent only to Lichess.
+const KEY_TOKEN = 'openingTrainer.lichessToken';
+const KEY_PKCE = 'openingTrainer.lichessPkce';
+const LICHESS = 'https://lichess.org';
+const CLIENT_ID = 'opening-trainer';
+const redirectUri = () => location.origin + location.pathname;
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let finderLoginNote = '';
+
+function lichessToken() {
+  try {
+    const t = JSON.parse(localStorage.getItem(KEY_TOKEN) || 'null');
+    if (!t || !t.token) return null;
+    if (t.expires && Date.now() > t.expires) { localStorage.removeItem(KEY_TOKEN); return null; }
+    return t.token;
+  } catch (e) { return null; }
+}
+function saveLichessToken(token, expiresIn) {
+  try { localStorage.setItem(KEY_TOKEN, JSON.stringify({ token, expires: expiresIn ? Date.now() + expiresIn * 1000 : null })); } catch (e) { /* ignore */ }
+  finderExplorers = null;
+}
+
+async function lichessLogin() {
+  if (location.protocol === 'file:' || !crypto.subtle) {
+    finderLoginNote = 'Logging in works from the website copy of the trainer. Here, paste a Lichess API token instead.';
+    $('finder-token-box').open = true;
+    renderFinderLogin();
+    return;
+  }
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  sessionStorage.setItem(KEY_PKCE, JSON.stringify({ verifier, state }));
+  location.href = `${LICHESS}/oauth?${new URLSearchParams({
+    response_type: 'code', client_id: CLIENT_ID, redirect_uri: redirectUri(),
+    code_challenge_method: 'S256', code_challenge: challenge, state,
+  })}`;
+}
+
+/** Back from the Lichess login page? Finish logging in. Returns true if this page load was a login return. */
+async function finishLichessLogin() {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('state') || !(p.has('code') || p.has('error'))) return false;
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(KEY_PKCE) || 'null'); } catch (e) { saved = null; }
+  sessionStorage.removeItem(KEY_PKCE);
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (!saved || saved.state !== p.get('state')) { finderLoginNote = 'That login could not be checked. Please try again.'; return true; }
+  if (p.has('error')) { finderLoginNote = 'Lichess login was cancelled.'; return true; }
+  try {
+    const r = await fetch(`${LICHESS}/api/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: p.get('code'), code_verifier: saved.verifier, redirect_uri: redirectUri(), client_id: CLIENT_ID }),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const d = await r.json();
+    saveLichessToken(d.access_token, d.expires_in);
+    finderLoginNote = '';
+  } catch (e) {
+    finderLoginNote = `Lichess login failed (${e.message}). Please try again.`;
+  }
+  return true;
+}
+
+async function lichessLogout() {
+  const token = lichessToken();
+  localStorage.removeItem(KEY_TOKEN);
+  finderExplorers = null;
+  renderFinderLogin();
+  if (token) fetch(`${LICHESS}/api/token`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+}
+
+function renderFinderLogin() {
+  const on = !!lichessToken();
+  $('finder-login-text').textContent = finderLoginNote || (on
+    ? 'Logged in to Lichess. Opponent replies come from Lichess rapid and classical games where both players are rated 2000+.'
+    : 'Opponent replies come from Lichess rapid and classical games where both players are rated 2000+. Lichess only shares that database with logged-in users, so log in first (a free account is fine; the trainer gets no access to your account beyond reading public data).');
+  $('btn-finder-login').hidden = on;
+  $('btn-finder-logout').hidden = !on;
+  $('finder-token-box').hidden = on;
+}
+
+let finderCg = null;
+let finderPos = new Chess();
+let finderStartFen = null;
+let finderLine = [];
+let finderColor = 'white';
+let finderRun = null; // AbortController of the running search
+let finderResult = null; // { root, startFen, prefix, color, parents: Map }
+let finderSel = null; // tree node shown on the board, or null for the input position
+let finderExplorers = null; // shared caches: { explore, masters, cloud }
+
+function openFinder() {
+  if (!finderCg) {
+    finderCg = Chessground($('finder-board'), {
+      coordinates: true,
+      animation: { enabled: true, duration: 150 },
+      highlight: { lastMove: true, check: true },
+      drawable: { enabled: false, visible: true },
+      movable: { free: false, showDests: true },
+      events: { move: onFinderMove },
+    });
+  }
+  renderFinderLogin();
+  if (finderSel) selectFinderNode(finderSel); else showFinderPos();
+  redraw(finderCg);
+}
+
+function showFinderPos() {
+  finderSel = null;
+  markFinderSel();
+  const hist = finderPos.history({ verbose: true });
+  const last = hist[hist.length - 1];
+  const turn = finderPos.turn() === 'w' ? 'white' : 'black';
+  const dests = new Map();
+  for (const m of finderPos.moves({ verbose: true })) {
+    if (!dests.has(m.from)) dests.set(m.from, []);
+    dests.get(m.from).push(m.to);
+  }
+  finderCg.set({
+    fen: finderPos.fen(), orientation: finderColor, turnColor: turn,
+    lastMove: last ? [last.from, last.to] : undefined, check: safeInCheck(finderPos),
+    viewOnly: false, movable: { color: turn, dests, free: false },
+  });
+  const box = $('finder-pos-moves');
+  box.replaceChildren();
+  finderLine.forEach((san, i) => {
+    const label = moveLabel(i, san, finderStartFen || undefined);
+    if (i === 0 || label.indexOf('...') === -1) box.append(el('span', { className: 'num', textContent: label.slice(0, label.indexOf(' ') + 1) }));
+    const span = el('span', { className: 'mv' + (i + 1 === hist.length ? ' cur' : i >= hist.length ? ' ahead' : ''), textContent: san });
+    span.title = 'Go to this position';
+    span.addEventListener('click', () => jumpFinder(i + 1));
+    box.append(span, ' ');
+  });
+}
+
+function jumpFinder(n) {
+  n = Math.max(0, Math.min(finderLine.length, n));
+  let h = finderPos.history().length;
+  if (n !== h) {
+    while (h > n) { finderPos.undo(); h--; }
+    while (h < n) { finderPos.move(finderLine[h]); h++; }
+    if (h > 0) playMove(finderLine[h - 1]);
+  }
+  showFinderPos();
+}
+
+function onFinderMove(from, to) {
+  if (finderSel) return;
+  let mv = null;
+  try { mv = finderPos.move({ from, to, promotion: 'q' }); } catch (e) { mv = null; }
+  if (!mv) { showFinderPos(); return; }
+  const h = finderPos.history();
+  if (finderLine[h.length - 1] !== mv.san) finderLine = h;
+  playMove(mv.san);
+  showFinderPos();
+}
+
+function loadFinderInput() {
+  $('finder-error').textContent = '';
+  const text = $('finder-fen').value.trim();
+  if (!text) { resetFinderPos(); return; }
+  const r = parsePositionText(text);
+  if (r.error) { $('finder-error').textContent = r.error; return; }
+  finderPos = r.pos;
+  finderStartFen = r.startFen;
+  finderLine = r.line;
+  if (r.warn) $('finder-error').textContent = r.warn;
+  showFinderPos();
+}
+
+function resetFinderPos() {
+  finderPos = new Chess();
+  finderStartFen = null;
+  finderLine = [];
+  showFinderPos();
+}
+
+function setFinderColor(c) {
+  finderColor = c;
+  setSearchSeg('finder-color', c);
+  if (finderCg) finderCg.set({ orientation: c });
+}
+
+function finderTools() {
+  const token = lichessToken();
+  const onWait = (s) => { $('finder-status').textContent = `Lichess asked to slow down: waiting ${s} seconds…`; };
+  if (!finderExplorers || finderExplorers.token !== token) {
+    finderExplorers = {
+      token,
+      explore: makeExplorer({ db: 'lichess', token, onWait }),
+      masters: makeExplorer({ db: 'masters', onWait }),
+      cloud: makeCloudEval(),
+      evaluators: new Map(),
+    };
+  }
+  return finderExplorers;
+}
+
+async function runFinder() {
+  if (finderRun) return;
+  $('finder-error').textContent = '';
+  if (!lichessToken()) {
+    $('finder-error').textContent = 'Log in with Lichess first: its player database is only open to logged-in users.';
+    return;
+  }
+  const depth = Math.max(1, Math.min(15, parseInt($('finder-depth').value, 10) || 5));
+  $('finder-depth').value = depth;
+  const movetime = +$('finder-time').value;
+  const tools = finderTools();
+  if (!tools.evaluators.has(movetime)) {
+    tools.evaluators.set(movetime, makeEvaluator({ cloud: tools.cloud, local: engineSupported ? (o) => analyse(o) : null, movetime }));
+  }
+  const evaluate = tools.evaluators.get(movetime);
+  // count engine runs for the status line
+  let local = 0;
+  const countingEval = async (fen, signal) => {
+    const r = await evaluate(fen, signal);
+    if (r[0] && r[0].source === 'stockfish' && !r.counted) { r.counted = true; local++; }
+    return r;
+  };
+  const ac = new AbortController();
+  finderRun = ac;
+  $('btn-finder-run').disabled = true;
+  $('btn-finder-stop').hidden = false;
+  $('finder-result').hidden = true;
+  $('finder-status').textContent = 'Starting…';
+  const startFen = finderPos.fen();
+  const prefix = finderPos.history();
+  try {
+    const res = await findLines({
+      fen: startFen, color: finderColor, depth,
+      threshold: +$('finder-threshold').value,
+      tolerance: +$('finder-tol').value,
+      evaluate: countingEval, explore: tools.explore, exploreMasters: tools.masters,
+      signal: ac.signal,
+      onProgress: ({ positions }) => {
+        $('finder-status').textContent = `Checked ${plural(positions, 'position')}${local ? ` (${local} with Stockfish)` : ''}…`;
+      },
+    });
+    finderResult = { ...res, startFen: finderStartFen, prefix, color: finderColor };
+    renderFinderTree();
+    const n = res.root.children.length ? countLeaves(res.root) : 0;
+    $('finder-status').textContent = (res.stopped ? 'Stopped. ' : '') + (n
+      ? `${plural(n, 'line')} from ${plural(res.positions, 'position')}.`
+      : `No lines found from this position${res.root.end ? ` (${res.root.end})` : ''}.`) +
+      (res.capped ? ' The search stopped at its limit of 300 positions: try fewer moves or a higher percentage.' : '');
+  } catch (e) {
+    if (e.auth) { localStorage.removeItem(KEY_TOKEN); finderExplorers = null; renderFinderLogin(); }
+    $('finder-error').textContent = e.message || String(e);
+    $('finder-status').textContent = '';
+  } finally {
+    finderRun = null;
+    $('btn-finder-run').disabled = false;
+    $('btn-finder-stop').hidden = true;
+  }
+}
+
+function stopFinder() {
+  if (!finderRun) return;
+  finderRun.abort();
+  engineStop();
+}
+
+function renderFinderTree() {
+  const res = finderResult;
+  res.parents = new Map();
+  const box = $('finder-tree');
+  box.replaceChildren();
+  $('finder-result').hidden = !res.root.children.length;
+  if (!res.root.children.length) return;
+  const startFen = res.startFen || undefined;
+  const moverWhite = (ply) => moveLabel(ply, '', startFen).indexOf('...') === -1;
+
+  const moveSpan = (node, ply, force) => {
+    const label = moveLabel(ply, node.san, startFen);
+    const span = el('span', { className: 'fmv' + (node.mine ? ' mine' : '') });
+    span.append(force || label.indexOf('...') === -1 ? label : node.san);
+    const note = node.mine
+      ? evalText(node.cp, moverWhite(ply)) + (node.why === 'tied' ? ' =' : '')
+      : `${Math.round(node.share * 100)}%`;
+    span.append(el('small', { textContent: ' ' + note }));
+    span.title = node.mine
+      ? `Engine ${evalText(node.cp, moverWhite(ply))} (${node.source === 'cloud' ? 'Lichess cloud' : 'Stockfish'})` +
+        (node.why === 'masters' ? `. Tied with another move; picked for more Masters games (${node.masters}).` : '') +
+        (node.why === 'lichess' ? `. Tied with another move; picked for more Lichess games (${node.lichess}).` : '') +
+        (node.why === 'tied' ? '. Tied with another move in engine eval, Masters games and Lichess games.' : '')
+      : `The opponent played this in ${Math.round(node.share * 100)}% of games here (${node.games} games)`;
+    span.addEventListener('click', () => selectFinderNode(node));
+    node.el = span;
+    return span;
+  };
+
+  // a run of single moves on one line; a branch point opens an indented list
+  const renderRun = (node, parent, ply, force, into) => {
+    const row = el('div', { className: 'frow' });
+    into.append(row);
+    let cur = node;
+    let par = parent;
+    let p = ply;
+    let f = force;
+    for (;;) {
+      res.parents.set(cur, par);
+      row.append(moveSpan(cur, p, f), ' ');
+      f = false;
+      if (cur.end) row.append(el('span', { className: 'fend', textContent: `(${cur.end})` }));
+      if (cur.children.length === 1) { par = cur; cur = cur.children[0]; p++; continue; }
+      if (cur.children.length > 1) {
+        const list = el('div', { className: 'fbranch' });
+        into.append(list);
+        for (const c of cur.children) renderRun(c, cur, p + 1, true, list);
+      }
+      break;
+    }
+  };
+  res.parents.set(res.root, null);
+  if (res.root.end) box.append(el('p', { className: 'fend', textContent: res.root.end }));
+  const top = el('div', { className: 'fbranch top' });
+  box.append(top);
+  for (const c of res.root.children) renderRun(c, res.root, res.prefix.length, true, top);
+  if (!$('finder-name').value.trim() || $('finder-name').dataset.auto === '1') {
+    const start = res.prefix.length ? movetext(res.prefix, res.startFen || undefined) : (res.startFen ? 'from a position' : 'from the start');
+    $('finder-name').value = `${res.color === 'white' ? 'White' : 'Black'}: ${start}`.slice(0, 60);
+    $('finder-name').dataset.auto = '1';
+  }
+}
+
+function markFinderSel() {
+  document.querySelectorAll('#finder-tree .fmv.cur').forEach((x) => x.classList.remove('cur'));
+  if (finderSel && finderSel.el) finderSel.el.classList.add('cur');
+}
+
+function selectFinderNode(node) {
+  if (!node || !finderResult || !finderResult.parents.has(node) || node === finderResult.root) { showFinderPos(); return; }
+  finderSel = node;
+  markFinderSel();
+  const c = new Chess(node.fen);
+  finderCg.set({
+    fen: node.fen, orientation: finderResult.color, turnColor: c.turn() === 'w' ? 'white' : 'black',
+    lastMove: [node.uci.slice(0, 2), node.uci.slice(2, 4)], check: safeInCheck(c), viewOnly: true,
+  });
+  playMove(node.san);
+}
+
+function stepFinder(d) {
+  if (!finderResult || !finderResult.parents) return;
+  if (!finderSel) {
+    if (d > 0 && finderResult.root.children[0]) selectFinderNode(finderResult.root.children[0]);
+    return;
+  }
+  if (d < 0) {
+    let p = finderSel;
+    for (let i = 0; i < Math.min(-d, 999) && p; i++) p = finderResult.parents.get(p);
+    if (!p || p === finderResult.root) showFinderPos(); else selectFinderNode(p);
+  } else {
+    let p = finderSel;
+    for (let i = 0; i < Math.min(d, 999) && p.children.length; i++) p = p.children[0];
+    if (p !== finderSel) selectFinderNode(p);
+  }
+}
+
+function finderPgn() {
+  const r = finderResult;
+  return treeToPgn(r.root, { startFen: r.startFen, prefix: r.prefix, name: $('finder-name').value.trim() });
+}
+
+function addFinderLines() {
+  if (!finderResult) return;
+  const name = $('finder-name').value.trim() || 'Lines Finder';
+  const pgn = finderPgn();
+  const same = entries.find((e) => nameKey(e) === nameKey({ name }));
+  if (same) {
+    if (!confirm(`You already have "${same.name}". Replace its moves with these lines?\nYour list is backed up first, so you can undo this from History.`)) return;
+    same.pgn = pgn;
+    same.color = finderResult.color;
+    same.enabled = true;
+  } else {
+    entries.push({ id: newId(), name, color: finderResult.color, enabled: true, pgn });
+  }
+  persist(true);
+  lineCounts.delete(same);
+  const n = parsePgn(pgn, finderResult.color).lines.length;
+  $('finder-status').textContent = `${same ? 'Replaced' : 'Added'} "${name}" ${same ? 'in' : 'to'} your openings (${plural(n, 'line')}). Find it under Set up.`;
+}
+
+async function copyFinderPgn() {
+  if (!finderResult) return;
+  try {
+    await navigator.clipboard.writeText(finderPgn());
+    $('finder-status').textContent = 'PGN copied.';
+  } catch (e) {
+    $('finder-error').textContent = 'Could not copy: your browser blocked the clipboard.';
+  }
+}
+
 // ---------- sound ----------
 function setupSound() {
   unlockOnFirstGesture();
@@ -1528,6 +1943,28 @@ window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('#check-side button').forEach((b) =>
     b.addEventListener('click', () => setCheckSide(b.dataset.color)));
   $('btn-search').addEventListener('click', () => show('search'));
+  $('btn-finder').addEventListener('click', () => show('finder'));
+  $('btn-finder-load').addEventListener('click', loadFinderInput);
+  $('finder-fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadFinderInput(); });
+  $('btn-finder-undo').addEventListener('click', () => { if (finderSel) showFinderPos(); else jumpFinder(finderPos.history().length - 1); });
+  $('btn-finder-reset').addEventListener('click', () => { $('finder-fen').value = ''; $('finder-error').textContent = ''; resetFinderPos(); });
+  document.querySelectorAll('#finder-color button').forEach((b) => b.addEventListener('click', () => setFinderColor(b.dataset.v)));
+  $('btn-finder-run').addEventListener('click', runFinder);
+  $('btn-finder-stop').addEventListener('click', stopFinder);
+  $('btn-finder-login').addEventListener('click', lichessLogin);
+  $('btn-finder-logout').addEventListener('click', lichessLogout);
+  $('btn-finder-token').addEventListener('click', () => {
+    const v = $('finder-token').value.trim();
+    if (!v) return;
+    saveLichessToken(v, 0);
+    $('finder-token').value = '';
+    finderLoginNote = '';
+    renderFinderLogin();
+  });
+  $('btn-finder-add').addEventListener('click', addFinderLines);
+  $('btn-finder-copy').addEventListener('click', copyFinderPgn);
+  $('finder-name').addEventListener('input', () => { $('finder-name').dataset.auto = ''; });
+  finishLichessLogin().then((back) => { if (back) show('finder'); });
   $('btn-search-load').addEventListener('click', loadSearchInput);
   $('search-fen').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadSearchInput(); });
   $('btn-search-undo').addEventListener('click', undoSearchMove);
@@ -1575,6 +2012,8 @@ window.addEventListener('DOMContentLoaded', () => {
       if (editState) finishEditor(false);
       else if (searchGame) closeSearchGame();
       else undoSearchMove();
+    } else if (view === 'finder') {
+      if (finderSel) stepFinder(-1); else if (finderPos.history().length) jumpFinder(finderPos.history().length - 1); else show('home');
     } else if (view === 'check') {
       if (checkState) gotoCheck(checkState.cur - 1); else show('home');
     } else if (view === 'setup' || view === 'train') {
@@ -1589,6 +2028,24 @@ window.addEventListener('DOMContentLoaded', () => {
     return searchLine.length ? (d) => jumpSearch(searchPos.history().length + d) : null;
   });
   onBoardWheel($('check-board'), () => (checkState ? (d) => gotoCheck(checkState.cur + d) : null));
+  const finderStepper = () => {
+    if (finderSel || (finderResult && !finderLine.length)) return finderResult ? stepFinder : null;
+    if (!finderLine.length) return null;
+    return (d) => {
+      const h = finderPos.history().length;
+      // past the end of the typed moves, carry on into the lines found from there
+      if (d > 0 && h >= finderLine.length && finderResult && finderResult.prefix.length === h) stepFinder(1);
+      else jumpFinder(h + d);
+    };
+  };
+  onBoardWheel($('finder-board'), finderStepper);
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.view !== 'finder') return;
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const d = NAV_KEYS[e.key];
+    const step = d && finderStepper();
+    if (step) { e.preventDefault(); step(d); }
+  });
   document.addEventListener('keydown', (e) => {
     if (document.body.dataset.view !== 'search' || editState) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -1610,7 +2067,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'h') hint();
     if (e.key === 'r') startTraining(line);
   });
-  window.addEventListener('resize', () => { cg && redraw(cg); checkCg && redraw(checkCg); searchCg && redraw(searchCg); });
+  window.addEventListener('resize', () => { cg && redraw(cg); checkCg && redraw(checkCg); searchCg && redraw(searchCg); finderCg && redraw(finderCg); });
   show('home');
 });
 

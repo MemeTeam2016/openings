@@ -1,12 +1,14 @@
 # Opening Trainer
 
 A small chess opening trainer that runs in your browser. Paste your repertoire as PGN, drill
-random lines on a Lichess-style board, check your own games against your prep, and search
-a database of strong players' games for any position.
+random lines on a Lichess-style board, check your own games against your prep, search
+a database of strong players' games for any position, and let Lines Finder build
+repertoire lines from engine evals and what Lichess players actually play.
 
 Everything runs on your computer: no account, no server, no tracking. The trainer and Game
-check work fully offline. Only **Game Search** goes online, to download the Top games
-database once and to ask the Lichess masters explorer.
+check work fully offline. Only **Game Search** and **Lines Finder** go online: Game Search to
+download the Top games database once and to ask the Lichess masters explorer, Lines Finder
+to ask the Lichess explorer and cloud analysis.
 
 ## Contents
 
@@ -15,6 +17,7 @@ database once and to ask the Lichess masters explorer.
 - [Train](#train)
 - [Game check](#game-check)
 - [Game Search](#game-search)
+- [Lines Finder](#lines-finder)
 - [Sound](#sound)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Your data and privacy](#your-data-and-privacy)
@@ -164,11 +167,56 @@ Step through it with ← / → or by clicking moves. From there you can open it 
 **Lichess analysis board** at that move (facing the same way as your board), or open the original game page when its link is
 known (Top games link to the Lichess broadcast). **← Back to results** (or Backspace) returns to the list.
 
+## Lines Finder
+
+Builds a repertoire for you from a starting position: your best move at every turn, and
+every reply opponents really play.
+
+1. **Starting position:** play moves on the board, or paste moves (PGN) or a FEN and press
+   **Load**. Undo and Reset work as in Game Search.
+2. **You play:** White or Black (the board turns to face you).
+3. **Moves deep:** how many of *your* moves each line goes. Every line ends on your move.
+4. **Follow replies played over** (default 30%): at each opponent move, only replies played
+   more often than this are followed. For example, after 1. g4 d5 (you play Black) White's
+   2. Bg2 is played most of the time, so only lines after 2. Bg2 are added; a reply under
+   the threshold is left out.
+5. Press **Find lines**. **Stop** keeps what was found so far.
+
+**How your move is picked.** The engine evaluates the position: the Lichess cloud analysis
+when the position is in it (deep and instant), otherwise **Stockfish 19** running in your
+browser for the time you choose (**Stockfish time per position**, 2 s by default). The
+engine's best move is played. If its top moves are equal (**Moves count as equal within**:
+the same eval by default, or within 0.05 to 0.30 pawns), the tie is broken by how often
+**masters** played each move, then by how often **Lichess** 2000+ players did. If that still
+doesn't separate them, each of the tied moves (at most 3) is kept as its own branch.
+
+**Where opponent replies come from:** Lichess rapid and classical games where both players
+are rated 2000 or more. Lichess only opens this database to logged-in users, so press
+**Log in with Lichess** first. It uses Lichess's standard login page; the trainer never
+sees your password, asks for no permissions, and keeps the login in this browser only
+(**Log out** ends it). If the login button can't be used (for example on the `index.html`
+copy opened from disk), paste a personal API token instead: create one on Lichess with no
+boxes ticked.
+
+A line stops early when the position has fewer than 10 games, when no reply is played over
+the threshold, or at the game's end; the reason is shown in grey. A search looks at no more
+than 300 positions.
+
+**Results** are shown as a tree. Bold moves are yours, with the engine's eval (from White's
+side; `=` marks moves kept because of a tie); the others show how often opponents played
+them. Hover a move for details, click it to see the position, or step through with
+← / → (↑ goes back to your starting position). Then:
+
+- **Add to my openings** saves the tree as a PGN with all its variations under the name you
+  give (each branch becomes a line in training). If you already have an opening with that
+  name, you're asked before it is replaced.
+- **Copy PGN** copies it, with the evals and percentages as comments.
+
 ## Sound
 
-Moves make a short thunk in Train, Game check and Game Search, including when you step
+Moves make a short thunk in Train, Game check, Game Search and Lines Finder, including when you step
 through a game, captures make a heavier slam, and a wrong move in training gets a short soft buzz. The small grey speaker icon in the top right
-corner of Train, Game check and Game Search mutes them, and the choice is remembered. The sounds are made by the browser
+corner of those screens mutes them, and the choice is remembered. The sounds are made by the browser
 on the fly (no sound files).
 
 ## Keyboard shortcuts
@@ -178,7 +226,8 @@ on the fly (no sound files).
 | Train | **H** hint, **R** restart the line, **N** next line (**Enter** on the completion card) |
 | Game check | **←** / **→** step through the game, **↑** / **↓** (or **Home** / **End**) jump to the start / end |
 | Game Search | **←** / **→** step through the loaded moves or the open game, **↑** / **↓** (or **Home** / **End**) jump to the start / end; **Enter** in the box loads it |
-| Mouse wheel | Over the board in Game check and Game Search: scroll **down** for the next move, **up** for the previous one (as on Lichess) |
+| Lines Finder | **←** / **→** step through your starting moves and on into the lines found (first branch), **↑** / **↓** jump to the start / end |
+| Mouse wheel | Over the board in Game check, Game Search and Lines Finder: scroll **down** for the next move, **up** for the previous one (as on Lichess) |
 | Everywhere | **Backspace** goes back one step: closes a game or the board editor in Game Search, takes back a move on the Search board or in Game check, and returns home from Set up and Train |
 
 Keys are ignored while you are typing in a box.
@@ -193,8 +242,11 @@ Keys are ignored while you are typing in a box.
   browser cache. Clearing site data removes them (they can be loaded again).
 - Nothing you type is uploaded. Game Search sends only the position you search for to the
   Lichess masters explorer (Masters), and downloads the Top games files from this site.
+  Lines Finder sends the positions it looks at to the Lichess explorer and cloud analysis,
+  with your Lichess login for the player database. The login token is kept in this
+  browser's `localStorage` and sent only to Lichess.
 - The page has a strict Content-Security-Policy: it only runs its own scripts and can only
-  connect to itself and the Lichess explorer.
+  connect to itself, the Lichess explorer and lichess.org (cloud analysis and login).
 
 ## Develop / rebuild
 
@@ -202,7 +254,7 @@ Requires Node.js (16+ works).
 
 ```bash
 npm install      # chessground, chess.js, esbuild (from the official npm registry)
-npm test         # parser, Game check and search tests
+npm test         # parser, Game check, search and Lines Finder tests
 npm run build    # writes dist/app.js, dist/app.css and copies src/index.html -> index.html
 ```
 
@@ -234,12 +286,14 @@ Layout:
 | `src/fastpgn.js`, `src/localdb.js`, `src/localdbWorker.js` | My database: fast PGN reader, conversion in Web Workers, browser storage |
 | `db/` | Top games database (built by `tools/fetch_broadcasts.py` + `tools/pack_db.mjs`) |
 | `src/sources.js` | Fetches games from the Lichess masters explorer |
+| `src/lines.js` | Lines Finder: explorer and cloud-eval queries, move picking, tree to PGN |
+| `src/engine.js`, `vendor/stockfish/` | Stockfish 19 lite (WebAssembly) in a Web Worker |
 | `src/sound.js` | Move sounds, synthesized with the Web Audio API |
 | `src/examples.js` | Sample openings |
 | `src/style.css` | Styles (imports the chessground board and piece CSS) |
 | `build.mjs`, `serve.mjs` | Build script and optional local server |
 | `tools/` | Builds the Top games database; `verify_fastpgn.mjs` checks the fast PGN reader |
-| `test/pgn.test.mjs`, `test/db.test.mjs` | Tests: parser, Game check, search, database search against chess.js |
+| `test/pgn.test.mjs`, `test/db.test.mjs`, `test/lines.test.mjs` | Tests: parser, Game check, search, database search against chess.js, Lines Finder |
 
 ## Credits and licenses
 
@@ -255,6 +309,9 @@ This app bundles the following open-source software into `dist/`:
 - **[chess.js](https://github.com/jhlywa/chess.js)** 1.4.0, move generation and validation,
   © Jeff Hlywa, **BSD-2-Clause**.
   License: [`licenses/chess.js-BSD-2-Clause.txt`](licenses/chess.js-BSD-2-Clause.txt)
+- **[Stockfish.js](https://github.com/nmrugg/stockfish.js)** 19 lite (`vendor/stockfish/`),
+  the Stockfish chess engine compiled to WebAssembly, © the Stockfish developers and
+  Nathan Rugg, **GPL-3.0**. License: [`vendor/stockfish/LICENSE-stockfish.txt`](vendor/stockfish/LICENSE-stockfish.txt)
 - **Top games database** (`db/`): games from the
   [Lichess broadcast database](https://database.lichess.org/#broadcasts), © Lichess and the
   broadcasters, **CC BY-SA 4.0**. Trimmed and re-encoded for this app (see

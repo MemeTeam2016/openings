@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://explorer.lichess.ovh; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://explorer.lichess.ovh https://lichess.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>Opening Trainer</title>
-  <link rel="stylesheet" href="dist/app.css?v=28fbdfc79c">
-  <script src="dist/app.js?v=aff617897f" defer></script>
+  <link rel="stylesheet" href="dist/app.css?v=2508f4751b">
+  <script src="dist/app.js?v=ba907a5bd9" defer></script>
 </head>
 <body data-view="home">
 
@@ -27,6 +27,7 @@
         <button id="btn-setup" class="big">Set up</button>
         <button id="btn-check" class="big">Game check</button>
         <button id="btn-search" class="big">Game Search</button>
+        <button id="btn-finder" class="big">Lines Finder</button>
       </div>
     </div>
   </main>
@@ -229,6 +230,96 @@
             <a id="sg-orig" class="btnlink" target="_blank" rel="noopener">Original game</a>
           </div>
           <p class="muted check-small">Click a move to see that position. ← → step through the game.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Lines Finder -->
+  <main id="view-finder" class="view finder" hidden>
+    <header class="bar">
+      <button class="ghost" data-home>← Back</button>
+      <h2>Lines Finder</h2>
+      <div class="bar-right"></div>
+    </header>
+    <div class="train-layout">
+      <div class="board-shell">
+        <div id="finder-board" class="cg-wrap-host"></div>
+      </div>
+      <aside class="panel search-panel finder-panel">
+        <p class="muted check-small">Play moves on the board to reach the starting position, or paste moves (PGN) or a FEN.</p>
+        <div class="search-input">
+          <input id="finder-fen" type="text" spellcheck="false" placeholder="1. g4 d5 … or a FEN">
+          <button id="btn-finder-load" class="ghost">Load</button>
+        </div>
+        <p id="finder-pos-moves" class="moves check-moves check-small"></p>
+        <div class="search-tools">
+          <button id="btn-finder-undo" class="ghost">Undo</button>
+          <button id="btn-finder-reset" class="ghost">Reset</button>
+        </div>
+        <div class="search-opt">
+          <span class="muted">You play</span>
+          <div id="finder-color" class="seg" role="group">
+            <button type="button" data-v="white" class="on">White</button>
+            <button type="button" data-v="black">Black</button>
+          </div>
+        </div>
+        <div class="search-opt">
+          <label class="muted" for="finder-depth">Moves deep (your moves)</label>
+          <input id="finder-depth" type="number" min="1" max="15" value="5" class="num-input">
+        </div>
+        <div class="search-opt">
+          <label class="muted" for="finder-threshold">Follow replies played over</label>
+          <select id="finder-threshold">
+            <option value="0.1">10%</option><option value="0.15">15%</option><option value="0.2">20%</option>
+            <option value="0.25">25%</option><option value="0.3" selected>30%</option><option value="0.4">40%</option>
+            <option value="0.5">50%</option>
+          </select>
+        </div>
+        <div class="search-opt">
+          <label class="muted" for="finder-tol" title="Engine moves this close to the best one count as equal, and are then ordered by Masters games, then Lichess games">Moves count as equal within</label>
+          <select id="finder-tol">
+            <option value="0" selected>same eval</option><option value="5">0.05</option><option value="10">0.10</option>
+            <option value="20">0.20</option><option value="30">0.30</option>
+          </select>
+        </div>
+        <div class="search-opt">
+          <label class="muted" for="finder-time" title="Used only for positions the Lichess cloud has not analysed">Stockfish time per position</label>
+          <select id="finder-time">
+            <option value="1000">1 s</option><option value="2000" selected>2 s</option><option value="5000">5 s</option><option value="10000">10 s</option>
+          </select>
+        </div>
+        <div id="finder-login" class="local-box">
+          <p id="finder-login-text" class="check-small"></p>
+          <div class="search-tools">
+            <button id="btn-finder-login" class="ghost">Log in with Lichess</button>
+            <button id="btn-finder-logout" class="ghost" hidden>Log out</button>
+          </div>
+          <details id="finder-token-box" class="check-small">
+            <summary>Or paste a Lichess API token</summary>
+            <p class="muted">Create one at <a href="https://lichess.org/account/oauth/token/create?description=Opening%20Trainer" target="_blank" rel="noopener">lichess.org</a> with no boxes ticked, then paste it here. It is kept in this browser only.</p>
+            <div class="search-input">
+              <input id="finder-token" type="password" autocomplete="off" spellcheck="false" placeholder="lip_…">
+              <button id="btn-finder-token" class="ghost">Save</button>
+            </div>
+          </details>
+        </div>
+        <div class="sg-links">
+          <button id="btn-finder-run" class="primary">Find lines</button>
+          <button id="btn-finder-stop" hidden>Stop</button>
+        </div>
+        <p id="finder-error" class="check-error"></p>
+        <p id="finder-status" class="check-note muted"></p>
+        <div id="finder-result" class="finder-result" hidden>
+          <div id="finder-tree" class="finder-tree"></div>
+          <div class="search-input">
+            <input id="finder-name" type="text" spellcheck="false" placeholder="Name">
+            <button id="btn-finder-add" class="primary">Add to my openings</button>
+          </div>
+          <div class="search-tools">
+            <button id="btn-finder-copy" class="ghost">Copy PGN</button>
+          </div>
+          <p class="muted check-small">Click a move to see the position. Your moves are bold, with the engine's eval; the others show how often the opponent played them.</p>
         </div>
       </aside>
     </div>

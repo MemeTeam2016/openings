@@ -195,7 +195,7 @@ textarea:focus { border-color: var(--accent); }
   position: relative; flex: none;
   border-radius: 4px; box-shadow: var(--shadow);
 }
-#board, #board .cg-wrap, #check-board, #check-board .cg-wrap, #search-board, #search-board .cg-wrap { width: 100%; height: 100%; }
+#board, #board .cg-wrap, #check-board, #check-board .cg-wrap, #search-board, #search-board .cg-wrap, #finder-board, #finder-board .cg-wrap { width: 100%; height: 100%; }
 .panel {
   width: 280px; display: flex; flex-direction: column; gap: 12px;
   background: var(--surface); border: 1px solid var(--line);
@@ -371,3 +371,24 @@ input[type="text"]:focus, select:focus { border-color: var(--accent); }
 .local-progress { display: flex; flex-direction: column; gap: 6px; }
 .local-progress button { align-self: flex-start; margin-left: -10px; }
 #local-bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+/* ---------- lines finder ---------- */
+.finder-panel { gap: 10px; }
+.num-input { width: 64px; font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.finder-panel details summary { cursor: pointer; color: var(--muted); }
+.finder-panel details[hidden] { display: none; }
+.finder-panel details p { margin: 6px 0; }
+#finder-pos-moves { min-height: 0; }
+#finder-pos-moves:empty { display: none; }
+.finder-result { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.finder-result[hidden] { display: none; }
+.finder-tree { max-height: 46vh; overflow: auto; font: 13px/1.7 ui-monospace, "Cascadia Code", Consolas, monospace; }
+.fbranch { border-left: 1px solid var(--line); margin-left: 6px; padding-left: 8px; }
+.fbranch.top { border-left: 0; margin-left: 0; padding-left: 0; }
+.frow { word-spacing: 1px; }
+.fmv { cursor: pointer; border-radius: 4px; padding: 0 2px; white-space: nowrap; color: var(--muted); }
+.fmv.mine { color: var(--text); font-weight: 600; }
+.fmv small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.fmv:hover { background: var(--bg); }
+.fmv.cur { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.fend { color: var(--muted); font-size: 11px; font-style: italic; }
