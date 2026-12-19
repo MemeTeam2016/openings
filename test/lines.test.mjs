@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import {
   makeExplorer, makeCloudEval, makeEvaluator, findLines, pickMine, treeToPgn, countLeaves, evalText, scoreCp,
-  LICHESS_EXPLORER, MATE,
+  LICHESS_EXPLORER, MATE, ratingGroups,
 } from '../src/lines.js';
 import { parsePgn } from '../src/pgn.js';
 
@@ -180,11 +180,22 @@ await t('explorer: query, token, cache, 401', async () => {
   assert.equal(u.origin + u.pathname, LICHESS_EXPLORER);
   assert.equal(u.searchParams.get('speeds'), 'rapid,classical');
   assert.equal(u.searchParams.get('ratings'), '2000,2200,2500');
+  const ranged = makeExplorer({ db: 'lichess', token: 'tok', ratings: ratingGroups(1600, 2200), fetchFn });
+  await ranged(fen);
+  assert.equal(new URL(calls[calls.length - 1].url).searchParams.get('ratings'), '1600,1800,2000');
   await assert.rejects(makeExplorer({ db: 'lichess', fetchFn })(fen), (e) => e.auth === true);
   const m = makeExplorer({ db: 'masters', fetchFn: async (url, init) => { calls.push({ url, init }); return { status: 200, ok: true, json: async () => ({ white: 1, draws: 0, black: 0, moves: [] }) }; } });
   await m(fen);
   assert.match(calls[calls.length - 1].url, /^https:\/\/explorer\.lichess\.ovh\/masters\?/);
   assert.equal(calls[calls.length - 1].init.headers.Authorization, undefined);
+});
+
+await t('rating groups from a range', () => {
+  assert.deepEqual(ratingGroups(2000), [2000, 2200, 2500]);
+  assert.deepEqual(ratingGroups(0, 1200), [0, 1000]);
+  assert.deepEqual(ratingGroups(1800, 2500), [1800, 2000, 2200]);
+  assert.deepEqual(ratingGroups(2500, Infinity), [2500]);
+  assert.deepEqual(ratingGroups(2200, 2000), []);
 });
 
 console.log(`\n${n} tests passed`);

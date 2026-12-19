@@ -3,17 +3,23 @@
 // At each of your moves it asks the engine (Lichess cloud eval, or Stockfish in the
 // browser when the position isn't in the cloud) for its top 3 moves and plays the best.
 // Moves the engine rates equal are ordered by how often masters played them, then by
-// how often Lichess 2000+ players did; if they are still tied, each one (up to 3) is
-// kept as its own branch.
+// how often Lichess players in the chosen rating range did; if they are still tied, each
+// one (up to 3) is kept as its own branch.
 // At each opponent move it follows every reply played more often than the threshold
-// in Lichess rapid and classical games between players rated 2000+.
+// in Lichess rapid and classical games in the chosen rating range (2000+ by default).
 import { Chess } from 'chess.js';
 
 export const LICHESS_EXPLORER = 'https://explorer.lichess.ovh/lichess';
 export const MASTERS_EXPLORER = 'https://explorer.lichess.ovh/masters';
 export const CLOUD_EVAL = 'https://lichess.org/api/cloud-eval';
-// "Rated over 2000": the explorer's rating groups 2000-2199, 2200-2499 and 2500+.
-export const LICHESS_PARAMS = { variant: 'standard', speeds: 'rapid,classical', ratings: '2000,2200,2500' };
+export const LICHESS_PARAMS = { variant: 'standard', speeds: 'rapid,classical' };
+// The explorer groups games by the players' average rating: 0-999, 1000-1199, …, 2200-2499, 2500+.
+export const RATING_GROUPS = [0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500];
+export const DEFAULT_RATINGS = [2000, 2200, 2500];
+/** Rating groups inside [min, max): min is a group start, max a group end (Infinity = no limit). */
+export function ratingGroups(min, max = Infinity) {
+  return RATING_GROUPS.filter((g, i) => g >= min && (RATING_GROUPS[i + 1] ?? Infinity) <= max);
+}
 export const MATE = 100000;
 
 // DOMException is missing in older Node (the tests); browsers have it
@@ -29,11 +35,11 @@ const defaultFetch = (...a) => fetch(...a);
  * Returns (fen, signal) => { total, moves:[{ uci, san, total, white, draws, black }] }.
  * Results are cached; a 429 waits a minute and retries, as Lichess asks.
  */
-export function makeExplorer({ db = 'lichess', token = null, fetchFn = defaultFetch, onWait = () => {} } = {}) {
+export function makeExplorer({ db = 'lichess', token = null, ratings = DEFAULT_RATINGS, fetchFn = defaultFetch, onWait = () => {} } = {}) {
   const cache = new Map();
   return async function explore(fen, signal) {
     if (cache.has(fen)) return cache.get(fen);
-    const q = new URLSearchParams(db === 'masters' ? { fen, moves: '30', topGames: '0' } : { ...LICHESS_PARAMS, fen, moves: '30', topGames: '0', recentGames: '0' });
+    const q = new URLSearchParams(db === 'masters' ? { fen, moves: '30', topGames: '0' } : { ...LICHESS_PARAMS, ratings: ratings.join(','), fen, moves: '30', topGames: '0', recentGames: '0' });
     const url = `${db === 'masters' ? MASTERS_EXPLORER : LICHESS_EXPLORER}?${q}`;
     const headers = db === 'lichess' && token ? { Authorization: `Bearer ${token}` } : {};
     for (let attempt = 0; ; attempt++) {
@@ -143,7 +149,7 @@ export async function pickMine(evals, { tolerance = 0, masters, lichess }) {
 /**
  * Build the tree.
  * opts: { fen, color, depth (your moves), threshold (0..1), tolerance (cp), minGames, maxNodes,
- *         evaluate, explore (Lichess 2000+), exploreMasters, signal, onProgress }
+ *         evaluate, explore (Lichess players), exploreMasters, signal, onProgress }
  * Your node: { san, uci, fen, mine: true, cp, source, why, masters?, lichess?, children }
  * Opponent node: { san, uci, fen, mine: false, games, share, children }
  * A node where the line stops early has `end` (why).

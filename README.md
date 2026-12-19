@@ -187,11 +187,14 @@ when the position is in it (deep and instant), otherwise **Stockfish 19** runnin
 browser for the time you choose (**Stockfish time per position**, 2 s by default). The
 engine's best move is played. If its top moves are equal (**Moves count as equal within**:
 the same eval by default, or within 0.05 to 0.30 pawns), the tie is broken by how often
-**masters** played each move, then by how often **Lichess** 2000+ players did. If that still
-doesn't separate them, each of the tied moves (at most 3) is kept as its own branch.
+**masters** played each move, then by how often **Lichess** players in your rating range
+did. If that still doesn't separate them, each of the tied moves (at most 3) is kept as its
+own branch.
 
-**Where opponent replies come from:** Lichess rapid and classical games where both players
-are rated 2000 or more. Lichess only opens this database to logged-in users, so press
+**Where opponent replies come from:** Lichess rapid and classical games in the rating range
+you pick under **Lichess ratings** (2000 and up by default). Lichess groups games by the two
+players' average rating, in steps of 0–999, 1000–1199, … 2200–2499 and 2500+, so the range
+follows those steps. Lichess only opens this database to logged-in users, so press
 **Log in with Lichess** first. It uses Lichess's standard login page; the trainer never
 sees your password, asks for no permissions, and keeps the login in this browser only
 (**Log out** ends it). If the login button can't be used (for example on the `index.html`

@@ -6,7 +6,7 @@ import { formatExport, parseExport } from './exportFormat.js';
 import { checkGame } from './gameCheck.js';
 import { makeMatcher, replay, findMatch, lichessAnalysisUrl, boardOf, movetext } from './search.js';
 import { mastersQuery, mastersGame } from './sources.js';
-import { makeExplorer, makeCloudEval, makeEvaluator, findLines, treeToPgn, countLeaves, evalText } from './lines.js';
+import { makeExplorer, ratingGroups, makeCloudEval, makeEvaluator, findLines, treeToPgn, countLeaves, evalText } from './lines.js';
 import { analyse, stop as engineStop, supported as engineSupported } from './engine.js';
 import { isMuted, setMuted, play, playMove, unlockOnFirstGesture, renderSound } from './sound.js';
 import { loadDb, searchDb, gameMoves, gameInfo } from './db.js';
@@ -1580,8 +1580,8 @@ async function lichessLogout() {
 function renderFinderLogin() {
   const on = !!lichessToken();
   $('finder-login-text').textContent = finderLoginNote || (on
-    ? 'Logged in to Lichess. Opponent replies come from Lichess rapid and classical games where both players are rated 2000+.'
-    : 'Opponent replies come from Lichess rapid and classical games where both players are rated 2000+. Lichess only shares that database with logged-in users, so log in first (a free account is fine; the trainer gets no access to your account beyond reading public data).');
+    ? 'Logged in to Lichess. Opponent replies come from Lichess rapid and classical games in the Lichess ratings range you pick.'
+    : 'Opponent replies come from Lichess rapid and classical games in the Lichess ratings range you pick. Lichess only shares that database with logged-in users, so log in first (a free account is fine; the trainer gets no access to your account beyond reading public data).');
   $('btn-finder-login').hidden = on;
   $('btn-finder-logout').hidden = !on;
   $('finder-token-box').hidden = on;
@@ -1689,13 +1689,25 @@ function setFinderColor(c) {
   if (finderCg) finderCg.set({ orientation: c });
 }
 
-function finderTools() {
+/** The chosen Lichess rating groups, e.g. [2000, 2200, 2500]; empty if the range is backwards. */
+function finderRatings() {
+  const max = $('finder-rmax').value;
+  return ratingGroups(+$('finder-rmin').value, max === '' ? Infinity : +max);
+}
+
+function finderTools(ratings) {
   const token = lichessToken();
   const onWait = (s) => { $('finder-status').textContent = `Lichess asked to slow down: waiting ${s} seconds…`; };
+  const rkey = ratings.join(',');
+  if (finderExplorers && finderExplorers.rkey !== rkey && finderExplorers.token === token) {
+    // a new rating range only needs a new Lichess explorer; keep the engine and Masters caches
+    finderExplorers.rkey = rkey;
+    finderExplorers.explore = makeExplorer({ db: 'lichess', token, ratings, onWait });
+  }
   if (!finderExplorers || finderExplorers.token !== token) {
     finderExplorers = {
-      token,
-      explore: makeExplorer({ db: 'lichess', token, onWait }),
+      token, rkey,
+      explore: makeExplorer({ db: 'lichess', token, ratings, onWait }),
       masters: makeExplorer({ db: 'masters', onWait }),
       cloud: makeCloudEval(),
       evaluators: new Map(),
@@ -1711,10 +1723,16 @@ async function runFinder() {
     $('finder-error').textContent = 'Log in with Lichess first: its player database is only open to logged-in users.';
     return;
   }
+  const ratings = finderRatings();
+  if (!ratings.length) {
+    $('finder-error').textContent = 'The lowest rating must be below the highest one.';
+    $('finder-status').textContent = '';
+    return;
+  }
   const depth = Math.max(1, Math.min(15, parseInt($('finder-depth').value, 10) || 5));
   $('finder-depth').value = depth;
   const movetime = +$('finder-time').value;
-  const tools = finderTools();
+  const tools = finderTools(ratings);
   if (!tools.evaluators.has(movetime)) {
     tools.evaluators.set(movetime, makeEvaluator({ cloud: tools.cloud, local: engineSupported ? (o) => analyse(o) : null, movetime }));
   }

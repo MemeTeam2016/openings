@@ -269,6 +269,20 @@
           <input id="finder-depth" type="number" min="1" max="15" value="5" class="num-input">
         </div>
         <div class="search-opt">
+          <label class="muted" for="finder-rmin" title="Lichess groups games by the two players' average rating">Lichess ratings</label>
+          <select id="finder-rmin" aria-label="Lowest rating">
+            <option value="0">any</option><option value="1000">1000</option><option value="1200">1200</option>
+            <option value="1400">1400</option><option value="1600">1600</option><option value="1800">1800</option>
+            <option value="2000" selected>2000</option><option value="2200">2200</option><option value="2500">2500</option>
+          </select>
+          <span class="muted">to</span>
+          <select id="finder-rmax" aria-label="Highest rating">
+            <option value="1000">999</option><option value="1200">1199</option><option value="1400">1399</option>
+            <option value="1600">1599</option><option value="1800">1799</option><option value="2000">1999</option>
+            <option value="2200">2199</option><option value="2500">2499</option><option value="" selected>any</option>
+          </select>
+        </div>
+        <div class="search-opt">
           <label class="muted" for="finder-threshold">Follow replies played over</label>
           <select id="finder-threshold">
             <option value="0.1">10%</option><option value="0.15">15%</option><option value="0.2">20%</option>
